@@ -1,11 +1,19 @@
 <script>
-  import { goto } from '$app/navigation';
-  import { page } from '$app/state';
+  import { beforeNavigate, goto } from '$app/navigation';
+  import { page, updated } from '$app/state';
   import { live, sync } from '$lib/live.svelte.js';
   import '$lib/theme.css';
 
   let { children } = $props();
   let strip;
+
+  // A tab open across an update ran the old build for two more interviews (28/11/2026): the
+  // fix for the carried-over opening was on disk but never loaded. A full load on the next
+  // page change picks up the new build and starts the voice state afresh. Never mid-page, so
+  // an interview in progress is not cut off.
+  beforeNavigate(({ willUnload, to }) => {
+    if (updated.current && !willUnload && to?.url) location.href = to.url.href;
+  });
 
   const tabs = [
     { href: '/', code: '01', label: 'Plan' },

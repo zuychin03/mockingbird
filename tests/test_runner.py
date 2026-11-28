@@ -667,6 +667,35 @@ def test_the_closing_phase_answers_for_itself(tmp_path):
     assert last_decision(state)["say_raw"] is None
 
 
+@pytest.mark.parametrize("said", [
+    "Thanks. I'd ask how the team balances Product deadlines with technical debt work. What good "
+    "looks like in the support rotation. And how you see this role growing over the next year.",
+    "I asked how you balance speed and quality when metrics How I support insights get folded "
+    "into roadmap decisions and what successful looks like in the first few months.",
+    "So how does the team handle incidents",
+    "My main question is what success looks like after six months",
+])
+def test_a_spoken_closing_question_without_a_question_mark_is_answered(tmp_path, said):
+    """All three spoken closings stored by 28/11 asked something and were thanked and closed:
+    the recogniser gives no question mark, and an indirect question never has one."""
+    r, state = build_closing(tmp_path)
+    run(r.ask())
+    out = run(r.submit(said))
+    assert not out.closed_question, state.turns[-1].guards
+    assert "closing->advance" not in state.turns[-1].guards
+
+
+@pytest.mark.parametrize("said", [
+    "No, that's all from me. Thank you.", "What a great conversation, thank you.",
+    "I'd rather not get into on-call at my current place, if that's alright.",
+])
+def test_a_closing_with_nothing_to_ask_still_closes(tmp_path, said):
+    r, state = build_closing(tmp_path)
+    run(r.ask())
+    out = run(r.submit(said))
+    assert out.closed_question and "closing->advance" in state.turns[-1].guards
+
+
 def test_the_closing_phase_is_bounded_by_detour_budget(tmp_path):
     r, state = build_closing(tmp_path)
     run(r.ask())
@@ -2747,6 +2776,9 @@ def test_the_template_widenings_stay_bounded(said):
     "What was the hardest part about implementing that sliding window rate limiter?",
     "What was the trickiest bit about building the token bucket?",
     "What were the surprises when deploying it?",
+    "What specific user behavior or pain point did you identify that led you to prioritize "
+    "that feature over others?",
+    "Which constraints did you run into first?",
 ])
 def test_a_design_past_premise_without_the_word_you_is_still_detected(said):
     """Live gate violation. The design phase is hypothetical, so a question presuming the
@@ -2764,6 +2796,7 @@ def test_a_design_past_premise_without_the_word_you_is_still_detected(said):
     "What happens if the movers are a day late?",
     "How would that land with the teams?",
     "What would you do if that didn't work?",
+    "What part of the brief did you mean by the second option?",
 ])
 def test_a_future_tense_design_probe_is_not_a_past_premise(said):
     assert not focus.design_past_premise(said), said
@@ -3545,7 +3578,10 @@ HOLDS = ["Yeah, I'll think this through carefully.", "Right, I'll make that clea
          "One sec, let me gather my thoughts.", "Can I take a minute?",
          "Hold on, let me think about the best way to explain this.",
          "Right, I’ll make that clearer.", "Let me make sure I'm precise here.",
-         "Let me double check that.", "Let me double-check that."]
+         "Let me double check that.", "Let me double-check that.",
+         "Hang on, I'll piece that together cleanly.",
+         "Hang on, I'll pull that sequence together cleanly.",
+         "Hang on, I'll pull that together plainly.", "Let me lay that out logically."]
 NOT_HOLDS = ["Let me line that up precisely. I replayed the same out of order sequences and "
              "confirmed the UI stayed confirmed.",
              "I'll put a cache in front of the database.", "I'd use a queue for it.",
@@ -3554,7 +3590,8 @@ NOT_HOLDS = ["Let me line that up precisely. I replayed the same out of order se
              "I can't really think of one, to be honest.", "Let me get back to you on that.",
              "I'll tell you about the time our cache fell over.", "Let's go with a queue.",
              "Sorry, could you say that again?", "I double checked the migration on staging.",
-             "Let me make sure the cache is warm.", "Let me confirm the numbers with the team."]
+             "Let me make sure the cache is warm.", "Let me confirm the numbers with the team.",
+             "Let me explain the anomaly.", "Let me explain the supply chain."]
 
 
 @pytest.mark.parametrize("text", HOLDS)
@@ -3818,18 +3855,41 @@ def test_no_fixed_line_leans_on_what_came_before_alone():
 
 
 # ------------------------------------------- the repair rewords the fixed line (Duy, 28/11)
+QUEUE_STORY = ("We moved the notification sending onto a queue because the request thread was "
+               "timing out under load. I wrote the consumer, we ran both paths side by side for a "
+               "week, and then we switched the old path off.")
+
+
 def test_a_repair_rewords_the_fixed_line_for_the_story(tmp_path, monkeypatch):
     monkeypatch.setattr(focus, "next_focus", lambda *args: "ROLE")
+    assert len(QUEUE_STORY.split()) >= runner_mod.REWORD_MIN_WORDS
     line = "Which parts of the queue rollout were yours personally?"
     r, state = build([d("probe", "Tell me about the weather.", ok=False), speech(line)],
                      tmp_path)
     run(r.ask())
-    out = run(r.submit("We moved the notification sending onto a queue."))
+    out = run(r.submit(QUEUE_STORY))
     attempt = last_decision(state)["speech_attempt"]
     repair = [s for s in r.provider.systems if "Required focus" in s]
     assert out.spoken.text == line
     assert attempt["reference"] == focus.TEMPLATE["ROLE"][0]
     assert repair and "QUESTION TO REWORD: " + focus.TEMPLATE["ROLE"][0] in repair[0]
+
+
+@pytest.mark.parametrize("answer", ["Hang on, I'll piece that together cleanly.",
+                                    "We moved the notification sending onto a queue."])
+def test_a_short_answer_gives_the_repair_no_story_to_name(tmp_path, monkeypatch, answer):
+    """The repair sees only the latest answer, so after a hold the model named a story from
+    another question ("that firmware rollout failure", 28/11)."""
+    from app import direction
+    monkeypatch.setattr(focus, "next_focus", lambda *args: "ROLE")
+    monkeypatch.setattr(direction, "is_holding", lambda text: False)
+    r, state = build([d("probe", "Tell me about the weather.", ok=False),
+                      speech("Which parts of that were yours personally?")], tmp_path)
+    run(r.ask())
+    run(r.submit(answer))
+    repair = [s for s in r.provider.systems if "Required focus" in s]
+    assert last_decision(state)["speech_attempt"]["reference"] is None
+    assert repair and "QUESTION TO REWORD" not in repair[0]
 
 
 def test_a_design_repair_has_no_story_to_reword_for(tmp_path):

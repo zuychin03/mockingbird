@@ -656,7 +656,11 @@ _DESIGN_PAST_PREMISE = re.compile(
     # the teams?". The focus wording is past tense and the model renders it as is.
     r"What went (?:wrong|well|badly|right)\b|What happened\b|"
     r"How (?:long )?did (?:it|that|this|they|the)\b|Did (?:it|that|this|they|the)\b|"
-    r"What (?:was|were) the (?:outcome|result|impact|reaction)s?\b)",
+    r"What (?:was|were) the (?:outcome|result|impact|reaction)s?\b|"
+    # A noun phrase between "What" and "did you" (28/11 case question): "What specific user
+    # behavior or pain point did you identify...?". On the stored design and case lines it adds
+    # three, all past premises, and nothing else.
+    r"(?:What|Which)\b[^?]*?\bdid you (?!mean\b|say\b|just\b))",
     re.I,
 )
 _DESIGN_HOW_LONG_DID = re.compile(

@@ -176,11 +176,31 @@ def asks_anything(utterance: str) -> bool:
 
     Still not a question: a request to stop, which is a control utterance, and a request to
     repeat, which is about the interview's own last line rather than anything they want to know.
+
+    Spoken questions often come back from the recogniser with no question mark, and an
+    indirect one never has it. All three spoken closings stored by 28/11 asked something ("I'd
+    ask how the team balances product deadlines with technical debt work...") and were thanked
+    and closed; all 15 typed ones were read correctly with or without this.
     """
     text = utterance or ""
     if CLARIFYING.search(text) or intent.asked_to_stop(text):
         return False
-    return any(s.rstrip().endswith("?") for s in sentences(text))
+    parts = sentences(text)
+    return (any(s.rstrip().endswith("?") for s in parts) or bool(_INDIRECT_ASK.search(text))
+            or any(_SPOKEN_ASK.match(s.strip()) for s in parts))
+
+
+# "I asked how": the recogniser's "I'd ask how" in one of those closings.
+_INDIRECT_ASK = re.compile(
+    r"\bi(?:'d| would)(?: also)? (?:like to |love to |want to )?(?:ask|know)\b|"
+    r"\bi (?:was|am|'m) (?:wondering|curious)\b|\bi(?:'d| would) be (?:interested|curious)\b|"
+    r"\bmy (?:first |main |only |other )?question (?:is|would be)\b|"
+    r"\bi asked (?:how|what|whether|if|why|when|who|which) you\b", re.I)
+# A sentence that opens as a question, punctuated or not; "What a great chat" does not ask.
+_SPOKEN_ASK = re.compile(
+    r"^(?:and |so |also )?(?:what (?!a\b|an\b)|how (?!nice|great|lovely|kind|cool)|who |why |"
+    r"when |where |which |is there |are there |do you |does |can you |could you |"
+    r"will i |would i |how's |what's )", re.I)
 
 
 # Buying time before answering (live interview, 27/11/2026). "Yeah, I'll think this through
@@ -188,9 +208,11 @@ def asks_anything(utterance: str) -> bool:
 # question's budget before the design was ever given. Every clause has to be filler, an
 # acknowledgement, a request for a moment, or a promise of the answer. A promise may point back
 # at the question ("that", "this") but never names a thing of its own, so "I'll put a cache in
-# front" is an answer. Over the stored sessions it fires on 10 of 368 distinct answers, all of them
-# holds from the two live interviews of 27/11, and on none of the 163 result gold answers. A
-# hold the recogniser garbled ("Now learn it up carefully") still reads as an answer.
+# front" is an answer. Any manner adverb may follow ("Hang on, I'll pull that together plainly",
+# 28/11). Over the stored sessions it fires on 13 of 404 distinct answers, all of them holds from
+# the live interviews of 27/11 and 28/11, and on none of the 163 result gold answers. A hold the
+# recogniser garbled ("Now learn it up carefully", "Moods ground that in the behaviors I heard")
+# still reads as an answer.
 HOLD_MAX_WORDS = 16
 
 _HOLD_FILLER = re.compile(r"^(?:ok(?:ay)?|right|sure|yeah|yes|yep|great|good|so|well|hmm+|um+|"
@@ -220,15 +242,22 @@ _HOLD_TAIL = frozenset("""
     then now first again properly carefully precisely quickly briefly clearly clearer more
     concretely specifically straight right part story answer order example question how where
     start beginning best way sense step steps quick sure i explain say put describe phrase word
-    think i'm im here precise accurate exact exactly correct check twice
+    think i'm im here precise accurate exact exactly correct check twice sequence timeline
+    details thread
 """.split())
+# Nouns that end like an adverb: "Let me explain the anomaly" names a thing.
+_LY_NOUNS = frozenset("anomaly assembly family supply reply rally ally july italy monopoly".split())
+
+
+def _hold_tail_word(word: str) -> bool:
+    return word in _HOLD_TAIL or (len(word) > 4 and word.endswith("ly") and word not in _LY_NOUNS)
 
 
 def _hold_clause(clause: str) -> bool:
     if _HOLD_FILLER.match(clause) or _HOLD_ACK.match(clause) or _HOLD_WAIT.match(clause):
         return True
     m = _HOLD_PROMISE.match(clause)
-    return bool(m) and all(w in _HOLD_TAIL for w in re.findall(r"[a-z']+", m.group(1)))
+    return bool(m) and all(_hold_tail_word(w) for w in re.findall(r"[a-z']+", m.group(1)))
 
 
 def is_holding(utterance: str) -> bool:

@@ -2,6 +2,24 @@
 
 Every release of Mockingbird. Dates are in Australian Eastern time.
 
+## Unreleased
+
+### Fixed
+
+- A browser tab left open while Mockingbird was updated kept running the old version, so a fix
+  could be on disk and never used. The page now loads the new version the next time you move
+  between pages, never in the middle of one.
+- More ways of buying time are read as a pause rather than an answer: "Hang on, I'll piece that
+  together cleanly", "I'll pull that sequence together", "Let me lay that out logically".
+  Before, the turn ended on them, and the next follow-up asked again or guessed at your story.
+- After a very short answer, a follow-up written again no longer names a story you told for a
+  different question. It is worded for your story only after an answer long enough to hold one.
+- In a case question, a follow-up such as "What pain point did you identify...?" is now asked
+  about what you would do, not what you did.
+- Questions you ask at the end of a spoken interview are now answered. Spoken questions often
+  come through without a question mark ("I'd ask how the team balances deadlines with
+  technical debt"), and the interviewer thanked you and finished instead.
+
 ## 1.2.0 - 2026-11-28
 
 Mockingbird now interviews for five more fields and writes questions from a job description. It

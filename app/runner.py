@@ -176,6 +176,10 @@ STAR_PACED_TYPES = frozenset({"adaptive_discussion"})
 # probe has something to gain.
 UNNAMED_FOCUS_MIN_WORDS = 10
 
+# The shortest latest answer after which a repair rewords the fixed line for the story
+# (measured in `_repair_speech`).
+REWORD_MIN_WORDS = 30
+
 
 # Retained questions are normally concise. The cap leaves room for a detailed probe, or for
 # a two-part one now that compounds are kept, while the focus guard still rejects unsuitable
@@ -561,7 +565,15 @@ class Runner:
         # unrelated scenario once. Repetition is cheaper and more reliable to reject below.
         # The fixed line is a positive example: the model rewords it for this story, and it is
         # spoken as written only if this call fails. Story questions only, as measured.
-        reference = None if design else focus.template(want, set(self.said_this_session))
+        #
+        # Only after an answer long enough to hold the story: the prompt carries the latest
+        # answer alone, so after "Hang on, I'll piece that together" the model named a story
+        # from another question ("that firmware rollout failure", 28/11). On the 169 stored
+        # repair cases, a rewording borrowed words found only in other questions after 12 of
+        # 19 answers under 10 words and 20 of 55 under 30, against 0 and 7 without it; from 30
+        # words it borrowed no more than the plain repair (30 of 95 against 33).
+        reference = (None if design or len(utterance.split()) < REWORD_MIN_WORDS
+                     else focus.template(want, set(self.said_this_session)))
         if reference:
             system += "\n" + focus.REPAIR_REWORD % reference
 
