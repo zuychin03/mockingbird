@@ -9,6 +9,11 @@ Every release of Mockingbird. Dates are in Australian Eastern time.
 - A pause the speech recogniser misheard is still read as a pause: "Now learn it up carefully"
   for "Now line it up carefully", or "Third one, let me line that up" followed by a fragment.
   Before, the turn ended on it and the interviewer moved on or asked about the wrong thing.
+- The interviewer no longer asks how you measured something when your answer already said how
+  you know: "the logs showed repeated lookups", "we checked the line and found it was kinked",
+  "we tested it with 200 users". A word like "monitoring" or "dashboard" on its own no longer
+  counts, so "the depot dashboard" or "heart monitors" still gets the follow-up. Design
+  questions are unchanged: there, naming what you would measure is the answer.
 
 ## 1.2.1 - 2026-12-02
 

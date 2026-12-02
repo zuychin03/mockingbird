@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import re
 
-from .depth_signals import FIRST_SG, patterns, signals, states_measure
+from .depth_signals import FIRST_SG, names_measure, patterns, signals, states_measure
 
 # The closed set. Each is a distinct thing an interviewer wants, phrased as the instruction
 # that goes into the prompt.
@@ -423,7 +423,7 @@ SATISFIED_BY = {
 
 
 def answered(text: str, seen: set[str] | None = None,
-             field: str | None = None) -> set[str]:
+             field: str | None = None, design: bool = False) -> set[str]:
     """Requests `text` has already answered. ROLE asks which parts were theirs as opposed to the
     team's, and is spent once they have spoken in the first person: 20 of 37 stored ROLE
     follow-ups came after they had ("Which parts of that were yours?" after "I recorded short
@@ -433,12 +433,13 @@ def answered(text: str, seen: set[str] | None = None,
     already skip it, but the `asserted` signal and the ladder did not, so "so overall it worked
     well" asked for an outcome already given (review, 25/11).
 
-    MEASURE is spent once a measure has been stated: the live interview said "we started
-    tracking the rate of out-of-order events" and was asked what it measured (27/11)."""
+    MEASURE is spent once evidence has been stated: the live interview said "we started
+    tracking the rate of out-of-order events" and was asked what it measured (27/11). On a
+    design question a measure named is enough, since nothing has been built to find anything."""
     got = {"ROLE"} if FIRST_SG.search(text) else set()
     if "result" in (seen or ()):
         got.add("OUTCOME")
-    if states_measure(text, field):
+    if (names_measure if design else states_measure)(text, field):
         got.add("MEASURE")
     return got
 
@@ -446,7 +447,8 @@ def answered(text: str, seen: set[str] | None = None,
 def next_focus(utterance: str, used: set[str], criteria: list[str] | None = None,
                ladder: list[str] | None = None,
                seen: set[str] | None = None,
-               earlier: list[str] | None = None, field: str | None = None) -> str | None:
+               earlier: list[str] | None = None, field: str | None = None,
+               design: bool = False) -> str | None:
     """The request type to ask for next. Never returns one already used on this question.
 
     `ladder` comes from the phase (`focus_ladder` in the plan), because a generic order does
@@ -467,7 +469,7 @@ def next_focus(utterance: str, used: set[str], criteria: list[str] | None = None
     earlier = earlier or []
     criteria = criteria or []
     ladder = ladder or (UNSCORED_LADDER if not criteria else [])
-    used = used | answered(" ".join(earlier + [utterance]), seen, field)
+    used = used | answered(" ".join(earlier + [utterance]), seen, field, design)
     if criteria:
         for name, focus in FROM_SIGNAL:
             if signals(utterance, field).get(name) and focus not in used:

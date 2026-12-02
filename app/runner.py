@@ -848,7 +848,8 @@ class Runner:
         want = focus.next_focus(utterance, self.focus_used,
                                 (self.current or {}).get("rubric_criteria") or [],
                                 (self.current or {}).get("focus_ladder") or [],
-                                self.seen, self.answers_this_question, self.field)
+                                self.seen, self.answers_this_question, self.field,
+                                (self.current or {}).get("observation_shape") == "design")
         t0 = time.perf_counter()
         out, raw = await self._decide(utterance, [], want)
         say_raw = _raw_say(raw)

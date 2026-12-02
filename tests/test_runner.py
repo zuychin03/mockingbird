@@ -3689,6 +3689,41 @@ def test_a_field_measure_word_counts_for_its_field():
     assert "MEASURE" not in focus.answered(text)
 
 
+# ------------------------------- evidence, not a measure word (V1.3 P2 step 2, labels 03/12)
+@pytest.mark.parametrize("text", [
+    "We checked the line and found it was kinked.",
+    "We tested it with 200 users before launch.",
+    "The logs showed repeated lookups inside a loop.",
+    "We traced the alerts back and seven of the nine came from one job.",
+    "After the change the error count dropped to almost nothing.",
+])
+def test_evidence_spends_measure(text):
+    assert "MEASURE" in focus.answered(text)
+
+
+@pytest.mark.parametrize("text", [
+    "The problem showed up mostly on Fridays.",
+    "The ward has heart monitors on every bed.",
+    "We didn't test it, and it turned out fine.",
+    "We never tracked the number of retries.",
+    "We were monitoring it closely the whole week.",
+])
+def test_a_step_or_another_sense_leaves_measure_owed(text):
+    assert "MEASURE" not in focus.answered(text)
+
+
+DESIGN = ("I would monitor latency and errors, define a clear fail-open or fail-closed policy, "
+          "and consider local fallback limits for short outages.")
+
+
+def test_a_design_answer_spends_measure_by_naming_one():
+    """Hypothetical, so nothing was found; the measure named is the answer (stored, 01/12)."""
+    assert "MEASURE" in focus.answered(DESIGN, design=True)
+    assert "MEASURE" not in focus.answered(DESIGN)
+    assert focus.next_focus("It would hold up.", set(), ["measurement_stated"], ["MEASURE"],
+                            set(), [DESIGN], design=True) != "MEASURE"
+
+
 # ------------------------------------------------ one ask at a time (live interview, 27/11)
 FORM = "What was the situation before the change, what did you do, and how did it turn out?"
 

@@ -88,28 +88,79 @@ def is_measured(text, field=None):
     return False
 
 
-# A measure stated in so many words, which spends the MEASURE follow-up. Narrower than
-# MEASURED, which also credits "checked", "tested", "counted" and "showed": a loose match here
-# would skip a follow-up still owed. Over the stored sessions it fired before 3 of 16 MEASURE
-# follow-ups, each one asked after a measure had been given (27/11/2026).
-_STATED = (r"measur|benchmark|profil(?:ed|ing|er)|monitor(?:ed|ing)?\b|instrument(?:ed|ing)|"
-           r"track(?:ed|ing)|metrics?\b|dashboards?\b|p9\d|percentiles?|a/b test")
+# Evidence stated, which spends the MEASURE follow-up: a loose match here skips a follow-up
+# still owed. A strong word counts alone. A weak one is a step ("we tested it") or another
+# sense ("showed up", "the depot dashboard") unless a figure or a finding follows it in its
+# sentence. Against blind labels of the result gold set (V1.3 P2, 03/12/2026) this credits 15
+# of 29 answers with evidence and 4 of 51 without on the holdout; the word list it replaced
+# credited 9 and 3.
+_STRONG = (r"measur|benchmark|profil|logg|logs|instrument|verif|explain analyze|p9\d|"
+           r"percentile|metric|a/b|experiment")
+_WEAK = re.compile(r"\b(?:test(?:ed|ing|s)?|count(?:ed|s)?|check(?:ed|s|ing)?|showed|"
+                   r"trac(?:e|ed|ing)|track(?:ed|ing)?|monitor|dashboard|sample)\b", re.I)
+_FINDING = re.compile(
+    r"\b(?:found|find|showed (?:that|me|us|him|her|them)|came back|turned out|dropped|fell|"
+    r"rose|went (?:up|down|from|to)|stayed|caught|fired|was (?:down|up)|"
+    r"(?:one|two|three|four|five|six|seven|eight|nine|ten|all|none) of (?:the |them|\w+))\b",
+    re.I)
+# A metric named as kept, finding or not: "we started tracking the rate of out of order
+# events" was asked what it measured (live, 27/11). Added after the holdout was measured.
+_NAMED_METRIC = re.compile(r"\b(?:track|monitor|measur|count)\w* (?:the )?(?:rate|number|"
+                           r"count|percentage|share) of\b", re.I)
+_SENTENCE = re.compile(r"(?<=[.!?;])\s+")
 
 
 @functools.cache
-def _stated(field: str | None) -> re.Pattern:
+def _strong(field: str | None) -> re.Pattern:
     f = fields.FIELDS.get(field or fields.SOFTWARE)
     extra = "".join("|" + re.escape(m) for m in (f.measured if f else ()))
-    return re.compile(r"\b(?:" + _STATED + extra + ")", re.I)
+    return re.compile(r"\b(?:" + _STRONG + extra + r")\w*", re.I)
 
 
-def states_measure(text, field=None):
-    """A measure named and not denied in its own clause, as `is_measured` reads one."""
+def _denied(sentence: str, start: int) -> bool:
+    return bool(_DENIAL.search(" ".join(sentence[:start].split(",")[-1].split()[-4:])))
+
+
+def _undenied(pat: re.Pattern, text: str) -> bool:
     t = text or ""
-    for m in _stated(field).finditer(t):
+    for m in pat.finditer(t):
         clause = re.split(r"[.!?;,]", t[:m.start()])[-1].split()[-4:]
         if not _DENIAL.search(" ".join(clause)):
             return True
+    return False
+
+
+# A design answer is hypothetical, so a measure it names is the answer whether or not anything
+# was found: "I would monitor latency and errors". The labels above hold no design answers, so
+# design questions keep the word list from before 03/12.
+_NAMED = (r"measur|benchmark|profil(?:ed|ing|er)|monitor(?:ed|ing)?\b|instrument(?:ed|ing)|"
+          r"track(?:ed|ing)|metrics?\b|dashboards?\b|p9\d|percentiles?|a/b test")
+
+
+@functools.cache
+def _named(field: str | None) -> re.Pattern:
+    f = fields.FIELDS.get(field or fields.SOFTWARE)
+    extra = "".join("|" + re.escape(m) for m in (f.measured if f else ()))
+    return re.compile(r"\b(?:" + _NAMED + extra + ")", re.I)
+
+
+def names_measure(text, field=None):
+    """A measure named, planned or done, and not denied in its own clause."""
+    return _undenied(_named(field), text)
+
+
+def states_measure(text, field=None):
+    """Evidence of how they know, not denied in its own clause."""
+    number = patterns(field)[0]
+    for s in _SENTENCE.split(text or ""):
+        for pat in (_strong(field), _NAMED_METRIC):
+            if any(not _denied(s, m.start()) for m in pat.finditer(s)):
+                return True
+        for m in _WEAK.finditer(s):
+            rest = s[m.end():]
+            if not _denied(s, m.start()) and (re.search(r"\d", rest) or number.search(rest)
+                                               or _FINDING.search(rest)):
+                return True
     return False
 
 
