@@ -426,9 +426,9 @@ intentionally ignored by Git.
 
 ## Status
 
-Version 1.2.0. The text and spoken interview in six fields, rubric scoring, the report, the
+Version 1.2.1. The text and spoken interview in six fields, rubric scoring, the report, the
 planner with questions written from a job description, the cloud interviewer, the no-GPU path,
-transcript correction and comparison are implemented, with 1,396 automated tests passing. An
+transcript correction and comparison are implemented, with 1,414 automated tests passing. An
 interview can be planned from a job description or from a stock plan, reviewed and edited, saved,
 and then conducted. [CHANGELOG.md](CHANGELOG.md) lists what each release added and
 [ROADMAP.md](ROADMAP.md) what comes next.

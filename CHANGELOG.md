@@ -2,7 +2,9 @@
 
 Every release of Mockingbird. Dates are in Australian Eastern time.
 
-## Unreleased
+## 1.2.1 - 2026-12-02
+
+Fixes from live interviews on 1.2.0.
 
 ### Fixed
 
