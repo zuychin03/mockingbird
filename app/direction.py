@@ -209,10 +209,11 @@ _SPOKEN_ASK = re.compile(
 # acknowledgement, a request for a moment, or a promise of the answer. A promise may point back
 # at the question ("that", "this") but never names a thing of its own, so "I'll put a cache in
 # front" is an answer. Any manner adverb may follow ("Hang on, I'll pull that together plainly",
-# 28/11). Over the stored sessions it fires on 13 of 404 distinct answers, all of them holds from
-# the live interviews of 27/11 and 28/11, and on none of the 163 result gold answers. A hold the
-# recogniser garbled ("Now learn it up carefully", "Moods ground that in the behaviors I heard")
-# still reads as an answer.
+# 28/11). Holds the recogniser garbled are read too (03/12): an unknown verb in a promise's shape,
+# grounding that points back at what was said, a pointer at part of the question, and a trailing
+# fragment that points back. Over the stored sessions it fires on 16 of 404 distinct answers, all
+# of them holds from the live interviews of 27/11 and 28/11, and on none of the 163 result gold
+# answers, the 925 practice answers or the 60 scripted ones.
 HOLD_MAX_WORDS = 16
 
 _HOLD_FILLER = re.compile(r"^(?:ok(?:ay)?|right|sure|yeah|yes|yep|great|good|so|well|hmm+|um+|"
@@ -247,6 +248,27 @@ _HOLD_TAIL = frozenset("""
 """.split())
 # Nouns that end like an adverb: "Let me explain the anomaly" names a thing.
 _LY_NOUNS = frozenset("anomaly assembly family supply reply rally ally july italy monopoly".split())
+# "Third one, let me line that up": a pointer at part of the question names nothing, but like
+# filler it cannot make a hold alone ("The second one." answers "which did you pick?").
+_HOLD_POINTER = re.compile(r"^(?:the |my |for the |on the )?(?:first|second|third|fourth|fifth|"
+                           r"last|next|other|final) (?:one|part|question|point|bit)$")
+# "Now learn it up carefully" for "Now line it up carefully". An unknown verb counts only in that
+# shape and after an opener: "Wrote it up carefully." and "Back it up." are answers.
+_HOLD_OPENERS = frozenset("ok okay right sure yeah so well great good now and but just actually "
+                          "first alright hmm um uh".split())
+_HOLD_PARTICLES = frozenset("up out together through down".split())
+_SUBJECTS = frozenset("i we they he she you it someone everyone nobody people users".split())
+# "Moods ground that in the behaviors I heard" for "Let me ground that in ...": the tail points
+# back at what the interviewer said. One unknown word may stand in for the garbled opener.
+_HOLD_GROUND = re.compile(
+    r"^(?:(\w+) )?(?:let me |lemme |i'?ll |let'?s )?(?:ground|anchor|tie|base|root|link|connect|"
+    r"relate|match) (?:it|that|this) (?:in|on|to|against|with) (?:what|the \w+(?: \w+)?) "
+    r"(?:i|you) (?:heard|said|described|mentioned|gave|shared|asked|outlined|listed)$")
+# After a promise, a fragment pointing back: "Let me line that up. Fully with what we were
+# tracking."
+_HOLD_TRAIL = re.compile(
+    r"^(?:\w+ly )?(?:with|against|to|in|on) what (?:i|we|you) (?:was |were |am |are )?"
+    r"(?:\w+ing|said|heard|saw|tracked|measured|described|mentioned)$")
 
 
 def _hold_tail_word(word: str) -> bool:
@@ -260,6 +282,26 @@ def _hold_clause(clause: str) -> bool:
     return bool(m) and all(_hold_tail_word(w) for w in re.findall(r"[a-z']+", m.group(1)))
 
 
+def _hold_garbled(clause: str) -> bool:
+    words = clause.split()
+    lead = 0
+    while lead < len(words) and words[lead] in _HOLD_OPENERS:
+        lead += 1
+    rest = words[lead:]
+    if not lead or len(rest) < 3 or rest[1] not in ("it", "that", "this") \
+            or rest[2] not in _HOLD_PARTICLES:
+        return False
+    verb = rest[0]
+    return (not verb.endswith("ed") and verb not in _SUBJECTS and len(verb) <= 7
+            and all(_hold_tail_word(w) for w in rest[3:]))
+
+
+def _hold_ground(clause: str) -> bool:
+    m = _HOLD_GROUND.match(clause)
+    lead = m and m.group(1)
+    return bool(m) and not (lead and (lead in _SUBJECTS or lead.endswith("ed")))
+
+
 def is_holding(utterance: str) -> bool:
     """Only buying time: "Let me think", "Right, I'll make that clearer", "Give me a second"."""
     text = (utterance or "").lower().replace("\u2019", "'").replace("\u2018", "'")
@@ -267,7 +309,18 @@ def is_holding(utterance: str) -> bool:
         return False
     clauses = [re.sub(r"\s+", " ", c).strip(" '\"-")
                for c in re.split(r"[,.;:!?\u2013\u2014]+|\s-\s", text)]
-    clauses = [c for c in clauses if c]
+    held = promised = False
+    for c in (c for c in clauses if c):
+        if _HOLD_FILLER.match(c) or _HOLD_POINTER.match(c):
+            continue
+        if _hold_clause(c):
+            promise = bool(_HOLD_PROMISE.match(c))
+        elif _hold_garbled(c) or _hold_ground(c):
+            promise = True
+        elif promised and _HOLD_TRAIL.match(c):
+            continue
+        else:
+            return False
+        held, promised = True, promised or promise
     # Filler alone ("Sure.", "Okay.") can answer a yes-or-no question.
-    return (bool(clauses) and all(_hold_clause(c) for c in clauses)
-            and not all(_HOLD_FILLER.match(c) for c in clauses))
+    return held

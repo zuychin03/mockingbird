@@ -3581,7 +3581,12 @@ HOLDS = ["Yeah, I'll think this through carefully.", "Right, I'll make that clea
          "Let me double check that.", "Let me double-check that.",
          "Hang on, I'll piece that together cleanly.",
          "Hang on, I'll pull that sequence together cleanly.",
-         "Hang on, I'll pull that together plainly.", "Let me lay that out logically."]
+         "Hang on, I'll pull that together plainly.", "Let me lay that out logically.",
+         # Garbled by the recogniser in the live runs of 27/11 and 28/11.
+         "Now learn it up carefully.", "Moods ground that in the behaviors I heard.",
+         "Third one, let me line that up. Fully with what we were tracking.",
+         "So line it up carefully.", "Okay, let me tie that to what you said.",
+         "First one, let me think about that."]
 NOT_HOLDS = ["Let me line that up precisely. I replayed the same out of order sequences and "
              "confirmed the UI stayed confirmed.",
              "I'll put a cache in front of the database.", "I'd use a queue for it.",
@@ -3591,7 +3596,13 @@ NOT_HOLDS = ["Let me line that up precisely. I replayed the same out of order se
              "I'll tell you about the time our cache fell over.", "Let's go with a queue.",
              "Sorry, could you say that again?", "I double checked the migration on staging.",
              "Let me make sure the cache is warm.", "Let me confirm the numbers with the team.",
-             "Let me explain the anomaly.", "Let me explain the supply chain."]
+             "Let me explain the anomaly.", "Let me explain the supply chain.",
+             # Short answers in the shapes the garbled holds widened.
+             "Back it up.", "We put it together.", "The second one.", "Wrote it up carefully.",
+             "Set it up properly.", "Users tie that to their bank account.",
+             "We based it on what you said.", "Third one. We dropped the feature.",
+             "Carefully, with what we were tracking.",
+             "Let me explain. We cut the timeout to two seconds."]
 
 
 @pytest.mark.parametrize("text", HOLDS)

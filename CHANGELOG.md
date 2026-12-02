@@ -2,6 +2,14 @@
 
 Every release of Mockingbird. Dates are in Australian Eastern time.
 
+## Unreleased
+
+### Fixed
+
+- A pause the speech recogniser misheard is still read as a pause: "Now learn it up carefully"
+  for "Now line it up carefully", or "Third one, let me line that up" followed by a fragment.
+  Before, the turn ended on it and the interviewer moved on or asked about the wrong thing.
+
 ## 1.2.1 - 2026-12-02
 
 Fixes from live interviews on 1.2.0.
