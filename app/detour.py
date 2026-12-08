@@ -1,10 +1,12 @@
 """The candidate's own questions, answered from documents. Rec 8, plan stage 5.
 
-**Keyword over documents, not a vector store.** The whole corpus -- the plan for this
-interview, the job description it was read from, and one policy document -- is a few thousand
-tokens. An index, an embedding model and a similarity threshold to tune would all be machinery
-for a linear scan over forty paragraphs, and every one of them is another thing that can be
-subtly wrong in a way nobody notices.
+**Read whole, not retrieved.** The whole corpus -- the plan for this interview, one policy
+document and, when the plan has them, the role notes -- is a few thousand tokens. An index, an
+embedding model and a similarity threshold to tune would all be machinery for a few dozen
+paragraphs. Keyword retrieval was the first design, and measured in V1.3 it was the weak link:
+the model quoted right whenever it was given the right passage, and casual wording ("Are you an
+AI?") often did not reach it. So the notes, capped at 1,000 words, are given to the model whole
+(D22), then the plan and the policy document (D23). Keywords keep one job, see `answer`.
 
 Three properties this has to keep, and they are the reason it is not simply a second prompt.
 
@@ -14,9 +16,9 @@ Three properties this has to keep, and they are the reason it is not simply a se
                     is structural rather than remembered: this call has its own system prompt,
                     and what it produces is spoken, never appended to the history the turn
                     decision reads.
-  quoted            the model is given one passage and asked which of its sentences answer the
-                    question, word for word. What comes back is checked against that passage
-                    by `observe._grounded`, the guard that has let no invented quote into a
+  quoted            the model is given the document and asked which of its sentences answer the
+                    question, word for word. What comes back is checked against one passage of
+                    it by `observe._grounded`, the guard that has let no invented quote into a
                     score, and only a quote that passes is spoken. The model never composes,
                     so it has nothing to invent with.
   it declines       there is no employer behind a practice interview. A question the corpus
@@ -28,6 +30,7 @@ Three properties this has to keep, and they are the reason it is not simply a se
 from __future__ import annotations
 
 import difflib
+import itertools
 import json
 import math
 import re
@@ -39,10 +42,18 @@ from .provider import Completion, Provider  # noqa: F401
 
 ROOT = Path(__file__).resolve().parent.parent
 POLICY = ROOT / "config" / "about.md"
+POLICY_DOC = "how Mockingbird works"
+NOTES_DOC = "your notes"
 
-# Below this the best passage is not about the question. Set so that a question the corpus has
-# nothing to say about declines rather than returning its least-bad paragraph: a retrieval
-# that always answers is indistinguishable from one that invents.
+# A notes paragraph longer than this many words is cut at sentence ends into windows of 60 to
+# this many (V1.3 P3). Scoring is the share of the question's weight a passage covers, so a long
+# paragraph covers more of any question than the sentence that answers it.
+WINDOW_WORDS = 120
+
+# Below this the best passage is not about the question. It was set so that a question the
+# corpus has nothing to say about declined rather than being answered from its least-bad
+# paragraph; since D23 it decides only whether a question is close enough to a `[cannot answer]`
+# section to decline on it without a call.
 MIN_SCORE = 0.22
 
 # There is no grounding threshold of this module's own any more, and that is the fix. The model
@@ -72,11 +83,35 @@ SCHEMA = {
     "additionalProperties": False,
 }
 
-SYSTEM = """A candidate has asked a question. You are given one note.
+# The role notes are read whole, not retrieved (V1.3 D22). Measured on 03/12: one keyword-picked
+# passage reached the answering one for 18 of 38 questions, and the model quoted it right every
+# time it did; given the whole notes, the local model answered 91% under 1,000 words. Longer
+# notes went wrong more often (13% of replies at 2,000 words, 25% at 5,000), hence the cap.
+NOTES_CAP_WORDS = 1000
 
-Copy the one or two sentences from the note that answer the question, exactly as they are written.
+# The first prompt ("You are given one note. Copy the one or two sentences...") let the local
+# model answer near misses with a same-topic sentence ("How much is the learning budget?" got the
+# sentence naming the budget without an amount) and pull questions about the interview into the
+# notes.
+NOTES_SYSTEM = """A candidate has asked a question at the end of a practice interview. You are given the notes the interviewer has about the job.
+
+Copy the one or two sentences from the notes that answer the question, exactly as they are written.
 Do not change, shorten, combine or add any words.
-If no sentence in the note answers the question, return an empty quote."""
+Return an empty quote when:
+- no sentence gives what was actually asked. A sentence on the same topic is not enough: if the question asks for a number, an amount, a name or a rule and the notes do not give it, return an empty quote.
+- the question is about this practice interview itself (how it is run, scored, recorded or shared), not about the job."""
+
+# The plan and the policy document are read whole too (V1.3 D23). On 49 dev questions without
+# notes, one keyword-picked passage answered 59% of those about the interview locally and 55% on
+# Groq ("Are you an AI?" and "Can I clear out my old practice runs?" reached nothing); read
+# whole behind the `[cannot answer]` check in `answer`, 86% and 90%, with no more wrong replies.
+ABOUT_SYSTEM = """A candidate has asked a question at the end of a practice interview. You are given notes on how this practice interview works.
+
+Copy the one or two sentences from the notes that answer the question, exactly as they are written.
+Do not change, shorten, combine or add any words.
+Return an empty quote when:
+- no sentence gives what was actually asked. A sentence on the same topic is not enough.
+- the question is about the job or the employer (the pay, the team, the office, the hours, the hiring process), not about this practice interview."""
 
 # Generic words carry no subject, and several were steering retrieval: "happens" put "what
 # happens to my recording?" on the paragraph about what this is, "anything" put "is anything
@@ -130,8 +165,8 @@ class Passage:
     @property
     def shown(self) -> str:
         """Exactly what the model is given, which is what an answer has to be grounded in. The
-        title travels in the citation line of the prompt, so leaving it out of the check marked
-        the model's own words as invented."""
+        title travels in the prompt as the passage's heading, so leaving it out of the check
+        marked the model's own words as invented."""
         return "%s %s" % (self.title, self.text) if self.title else self.text
 
 
@@ -140,7 +175,28 @@ def _terms(text: str) -> list[str]:
             if w not in STOP and len(w) > 2]
 
 
-def _split(doc: str, text: str) -> list[Passage]:
+def _windows(body: str) -> list[str]:
+    """`body` cut at sentence ends into windows of 60 to `WINDOW_WORDS` words, or whole.
+
+    Each cut is the sentence end nearest an equal share, so the windows come out about the same
+    size. A single sentence longer than the limit stays one window rather than being cut inside.
+    """
+    sentences = [s for s in _SENTENCE.split(body) if s]
+    sizes = [len(s.split()) for s in sentences]
+    total = sum(sizes)
+    if total <= WINDOW_WORDS or len(sentences) < 2:
+        return [body]
+    ends = list(itertools.accumulate(sizes))[:-1]
+    for k in range(min(math.ceil(total / WINDOW_WORDS), len(sentences)), len(sentences) + 1):
+        cuts = sorted({min(range(len(ends)), key=lambda j: abs(ends[j] - total * i / k))
+                       for i in range(1, k)})
+        bounds = list(zip([0] + [c + 1 for c in cuts], [c + 1 for c in cuts] + [len(sentences)]))
+        if all(sum(sizes[a:b]) <= WINDOW_WORDS or b - a == 1 for a, b in bounds):
+            break
+    return [" ".join(sentences[a:b]) for a, b in bounds]
+
+
+def _split(doc: str, text: str, window: bool = False) -> list[Passage]:
     """Markdown headings start a passage; blank lines separate paragraphs inside one.
 
     The heading travels with the paragraph because it is usually where the question's own
@@ -149,6 +205,8 @@ def _split(doc: str, text: str) -> list[Passage]:
 
     A section whose heading ends in `{decline}` marks itself a refusal. It is still retrieved,
     which is the point of it, and it is never composed from.
+
+    `window` cuts a long paragraph into `_windows`; only the role notes ask for it.
     """
     out: list[Passage] = []
     title = ""
@@ -157,8 +215,8 @@ def _split(doc: str, text: str) -> list[Passage]:
 
     def flush() -> None:
         body = " ".join(" ".join(buf).split())
-        if body:
-            out.append(Passage(doc=doc, title=title, text=body, decline=decline))
+        for part in (_windows(body) if window else [body]) if body else []:
+            out.append(Passage(doc=doc, title=title, text=part, decline=decline))
         buf.clear()
 
     for line in (text or "").splitlines():
@@ -232,21 +290,29 @@ def _plan_passages(plan: dict) -> list[Passage]:
 
 
 def corpus(plan: dict | None = None, policy: Path | None = None) -> list[Passage]:
-    """The plan and the policy document. Rec 8's third source, the job description, is not
-    reachable from the plan a session runs -- see `_plan_passages`. All of it fits in memory."""
+    """The plan, the policy document and the plan's role notes. Rec 8's third source, the job
+    description, is not reachable from the plan a session runs -- see `_plan_passages`. The
+    role notes (V1.3) are what the user wrote about the job for this purpose. `answer` reads
+    them whole before anything else is tried; their passages are the units a quote from them is
+    checked against, and they never take part in `find`."""
     out: list[Passage] = []
     if plan:
         out.extend(_plan_passages(plan))
     path = POLICY if policy is None else policy
     try:
-        out.extend(_split("how Mockingbird works", path.read_text(encoding="utf-8")))
+        out.extend(_split(POLICY_DOC, path.read_text(encoding="utf-8")))
     except OSError:
         pass
+    notes = (plan or {}).get("role_notes")
+    if isinstance(notes, str):
+        out.extend(_split(NOTES_DOC, notes, window=True))
     return out
 
 
 def find(passages: list[Passage], question: str) -> tuple[float, Passage] | None:
     """The best passage for this question, with a score in 0..1, or None when nothing is close.
+    Since D23 `answer` uses it only to decline a question that lands on a `[cannot answer]`
+    section.
 
     Terms are weighted by how rare they are in the corpus, so "interview", which is in every
     paragraph, decides nothing and "delete", which is in one, decides everything. Scored as the
@@ -309,32 +375,94 @@ async def answer(provider: Provider, question: str,
     refusal paragraph, an empty quote and a quote that is not the passage's own words all
     decline. A declined answer the corpus could have given costs one "I can't answer"; a
     composed one that is wrong costs a candidate a false fact about their own recordings.
+
+    Role notes, when the plan has them, are read whole first (D22). When they give nothing, the
+    plan and the policy document are read whole (D23), unless the question lands on a
+    `[cannot answer]` section: that is the one job keyword matching keeps.
     """
-    hit = find(passages, question)
-    if hit is None:
-        return None
-    _, passage = hit
+    notes = [p for p in passages if p.doc == NOTES_DOC and not p.decline]
+    if notes:
+        got = await _read_whole(provider, NOTES_SYSTEM, NOTES_DOC, question, notes)
+        if got:
+            return got
+
+    rest = [p for p in passages if p.doc != NOTES_DOC]
+    hit = find(rest, question)
 
     # A refusal paragraph is retrieved and then declines, with no model call. Composing from it
     # produced the document's own third-person prose read aloud -- "Anything about a real job.
     # Salary, team size, the office ... there is no company here to have an answer" -- in reply
     # to someone who asked what the job pays. The runner's own line was written for this moment
-    # and is better than anything assembled from a page about the product.
-    if passage.decline:
+    # and is better than anything assembled from a page about the product. Read whole without
+    # this check, the local model answered job questions ("Who's going to be my manager?") with
+    # "There is no employer behind it..." (D23).
+    if hit and hit[1].decline:
         return None
 
+    shown = [p for p in rest if not p.decline]
+    if not shown:
+        return None
+    return await _read_whole(provider, ABOUT_SYSTEM, POLICY_DOC, question, shown)
+
+
+async def _quote(provider: Provider, system: str, label: str, text: str, question: str) -> str:
+    """The model's quote from `text` for this question, whitespace folded; "" for none."""
     out = await provider.complete(
-        SYSTEM,
-        "Note (%s):\n%s\n\nThe candidate asked: %s" % (passage.cite, passage.text, question),
+        system, "Note (%s):\n%s\n\nThe candidate asked: %s" % (label, text, question),
         schema=SCHEMA, max_tokens=MAX_TOKENS)
     try:
-        said = " ".join((json.loads(out.text or "{}").get("quote") or "").split())
+        return " ".join((json.loads(out.text or "{}").get("quote") or "").split())
     except ValueError:
-        said = ""
-    if not said or not quoted(said, passage):
+        return ""
+
+
+def _whole(passages: list[Passage]) -> str:
+    """The passages as the reader sees them: each heading once, then its paragraphs."""
+    out: list[str] = []
+    title = None
+    for p in passages:
+        if p.title != title:
+            if p.title:
+                out.append("## " + p.title)
+            title = p.title
+        out.append(p.text)
+    return "\n\n".join(out)
+
+
+async def _read_whole(provider: Provider, system: str, label: str, question: str,
+                      passages: list[Passage]) -> tuple[str, str] | None:
+    """These passages in one prompt, their own sentences and the citation out, or None.
+
+    `[cannot answer]` sections are left out by the caller, so they decline as they always have.
+    The quote must be one passage's own words, or two adjacent under one heading, since a quote
+    may run across a paragraph break; what is spoken is that passage's whole sentences.
+    """
+    said = await _quote(provider, system, label, _whole(passages), question)
+    if not said:
         return None
-    spoken = _sentences_around(said, passage.text)
-    return (spoken, passage.cite) if spoken else None
+    pairs = [Passage(a.doc, a.title, a.text + " " + b.text)
+             for a, b in zip(passages, passages[1:]) if (a.doc, a.title) == (b.doc, b.title)]
+    # The passage the quote is found in, not the first that passes: `quoted` counts scattered
+    # letters too, and "The history page has a delete button on every row." passed against the
+    # paragraph about recordings (0.90 of it matched, none in a run of 12 or more).
+    best, found = None, 0
+    for passage in passages + pairs:
+        if quoted(said, passage):
+            located = _located(said, passage.text)
+            if located > found:
+                best, found = passage, located
+    if best is None:
+        return None
+    spoken = _sentences_around(said, best.text)
+    return (spoken, best.cite) if spoken else None
+
+
+def _located(quote: str, text: str) -> int:
+    """How many characters of the quote are found in `text` in runs of 12 or more, the same
+    runs `_sentences_around` locates an answer by."""
+    return sum(b.size for b in difflib.SequenceMatcher(None, text.lower(), quote.lower(),
+                                                       autojunk=False).get_matching_blocks()
+               if b.size >= 12)
 
 
 # Opens a sentence that leans on the one before it. Spoken alone, "It removes that interview's

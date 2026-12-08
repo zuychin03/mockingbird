@@ -774,7 +774,9 @@ def test_a_question_the_corpus_cannot_answer_keeps_the_line_that_declines(tmp_pa
 
     assert "can't answer for a real employer" in out.spoken.text
     assert "candidate-question->noted" in state.turns[-1].guards
-    assert p.prompts == [], "the model was asked about something the corpus cannot answer"
+    # Read against the whole corpus since D23, so the model is asked; its invention is not said.
+    assert len(p.prompts) == 1
+    assert "team size" not in out.spoken.text
 
 
 def test_no_corpus_is_the_kill_switch_and_restores_the_previous_line(tmp_path):

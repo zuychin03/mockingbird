@@ -12,11 +12,14 @@ follow up on the answer, put the question another way, or move on.
 
 # What it cannot tell you [cannot answer]
 
-Anything about a real job. Salary, team size, the office, the hiring process, who you would
-report to - there is no company here to have an answer, so it will say so rather than make one
-up. If the interview was built from a job description you pasted in, the plan was made from
-that description, and it is the whole of what this knows about the role. The interviewer cannot
-read it back to you, but the history page keeps it with the interview.
+Anything about a real job that the role notes, if this interview has them, do not answer:
+the pay, salary, bonus, super or other benefits; the hours, shifts, roster, annual leave or start
+date; the manager, the team, its size or who you would report to; the office, its location,
+parking or travel; the company's culture, funding or tools; the hiring process and any offer.
+There is no company here to have an answer, so it will say so rather than make one up. If the
+interview was built from a job description you pasted in, the plan was made from that
+description, and it is the whole of what this knows about the role. The interviewer cannot read
+it back to you, but the history page keeps it with the interview.
 
 # How answers are scored
 

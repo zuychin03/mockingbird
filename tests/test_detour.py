@@ -185,6 +185,32 @@ def test_a_question_about_the_job_lands_on_the_paragraph_that_refuses_it(real_co
         assert hit[1].decline, "%s reached a paragraph that would be composed from" % asked
 
 
+@pytest.mark.parametrize("asked", [
+    "Who's going to be my manager?",
+    "Is there a bonus on top of the base pay?",
+    "Do you offer flexible hours?",
+    "Is there staff parking at the hospital?",
+    "How many days of annual leave would I get?",
+])
+def test_the_refusal_names_what_job_questions_ask_about(real_corpus, asked):
+    """Since D23 this section is the only thing between a job question and the whole document,
+    and read whole the local model answered these with "There is no employer behind it..." (08/12).
+    Widened that day, so they decline on it without a call."""
+    hit = detour.find(real_corpus, asked)
+    assert hit and hit[1].decline, (asked, hit and hit[1].title)
+
+
+@pytest.mark.parametrize("asked", [
+    "Am I talking to a real person right now?",
+    "Can I clear out my old practice runs?",
+    "Can I send my results to a friend?",
+    "How many questions are you going to ask me?",
+])
+def test_questions_about_the_interview_do_not_land_on_the_refusal(real_corpus, asked):
+    hit = detour.find(real_corpus, asked)
+    assert not (hit and hit[1].decline), asked
+
+
 def test_a_phrase_decides_a_tie_that_corpus_order_would_get_wrong(real_corpus):
     """"Who would I report to?" has one content word, so every paragraph containing "report"
     scores 1.0 and the winner was whichever came first -- which was the paragraph about
@@ -355,14 +381,17 @@ def test_a_quoted_answer_is_spoken_with_its_source(passages):
     assert cite.startswith("how Mockingbird works")
 
 
-def test_the_note_is_what_the_model_is_given_and_nothing_else(passages):
+def test_the_plan_and_the_policy_document_are_given_whole_and_nothing_else(passages):
+    """D23. The refusal section is never shown, and the plan's own `notes` -- a revision log --
+    never reach the corpus at all."""
     p = Said("")
     run(detour.answer(p, "How do I delete an interview?", passages))
     system, user = p.calls[0]
-    assert "delete button" in user
-    # One passage, not the corpus: the other documents must not be in the prompt at all.
+    assert system == detour.ABOUT_SYSTEM
+    assert "## Deleting an interview" in user and "## Sections and length" in user
+    assert "delete button" in user and "one directory per interview" in user
+    assert "Anything about a real job" not in user and "What it cannot tell you" not in user
     assert "payment reconciliation" not in user
-    assert "exactly as they are written" in system
 
 
 def test_an_empty_answer_declines(passages):
@@ -370,22 +399,52 @@ def test_an_empty_answer_declines(passages):
     assert run(detour.answer(p, "How do I delete an interview?", passages)) is None
 
 
-def test_a_question_with_no_passage_never_reaches_the_model(passages):
+def test_a_question_no_keyword_reaches_is_still_read_against_the_whole_document(real_corpus):
+    """"Are you an AI?" has no word the keyword scorer keeps, so one retrieved passage never
+    reached it and it declined (D23)."""
+    assert detour.find(real_corpus, "Are you an AI?") is None
+    p = Said("A language model, following a plan that a person wrote and approved before the "
+             "interview started.")
+    said, cite = run(detour.answer(p, "Are you an AI?", real_corpus))
+    assert said.startswith("A language model") and cite.endswith("Who is asking the questions")
+
+
+def test_an_off_topic_question_reaches_the_model_and_its_invention_is_not_spoken(passages):
+    """Since D23 a question no passage matches is read against the whole document, so it costs
+    a call; what keeps it honest is the quote check, not the retrieval."""
     p = Said("I would happily make something up.")
     assert run(detour.answer(p, "What is the weather like in Hanoi?", passages)) is None
-    assert p.calls == [], "the model was asked about something the corpus cannot answer"
+    assert len(p.calls) == 1
 
 
-def test_a_refusal_paragraph_declines_without_a_model_call(passages):
+def test_a_quote_across_two_paragraphs_of_one_section_is_spoken_whole(real_corpus):
+    both = ("There is no single grade and no mark out of ten, because a number tells you how you "
+            "did and not what to change. Scoring runs when you open the report, which is why it "
+            "takes a minute.")
+    said, cite = run(detour.answer(Said(both), "Do I get a mark out of ten?", real_corpus))
+    assert said == both and cite == "how Mockingbird works, How answers are scored"
+
+
+def test_a_refusal_paragraph_declines_without_a_model_call(real_corpus):
     """Measured against qwen: composing from it read the document's own third-person prose
     aloud -- "Anything about a real job. Salary, team size, the office ... there is no company
     here to have an answer" -- in reply to someone who asked what the job pays. The runner's
     `QUESTION_NOTED` was written for this moment and is better than anything assembled from a
-    page about the product."""
+    page about the product. Against the shipped document: since D23 this check is the only
+    thing that keeps a job question from the model."""
     p = Said("The team is eight engineers in Manchester.")
     for asked in ("What does the role pay?", "Who would I report to?"):
-        assert run(detour.answer(p, asked, passages)) is None, asked
+        assert run(detour.answer(p, asked, real_corpus)) is None, asked
     assert p.calls == [], "a refusal paragraph was composed from"
+
+
+def test_the_answer_is_cited_to_the_passage_the_quote_is_found_in(real_corpus):
+    """`quoted` passes this sentence against the paragraph about recordings too, on scattered
+    letters, and that paragraph comes first in the document."""
+    p = Said("The history page has a delete button on every row.")
+    said, cite = run(detour.answer(p, "Can I clear out my old practice runs?", real_corpus))
+    assert cite == "how Mockingbird works, Deleting an interview"
+    assert said.startswith("The history page has a delete button")
 
 
 def test_the_marker_is_stripped_from_the_title_it_marks(passages):
@@ -393,3 +452,162 @@ def test_the_marker_is_stripped_from_the_title_it_marks(passages):
     refusal = next(x for x in passages if x.decline)
     assert refusal.title == "What it cannot tell you"
     assert "cannot answer]" not in refusal.cite
+
+
+# --- role notes (V1.3 P3, D14) -----------------------------------------------------------------
+
+NOTES = """# Who you would work with
+
+You would report to Priya, the engineering lead, and pair most often with the two backend
+engineers who own the booking engine.
+
+# On call
+
+Nobody is put on call in their first eight weeks. On-call runs one week at a time.
+
+# Pay and the offer [cannot answer]
+
+The recruiter handles salary and any offer after the interviews.
+"""
+
+
+def _with_notes(notes=NOTES):
+    return detour.corpus(dict(PLAN, role_notes=notes))
+
+
+def _mine(passages):
+    return [p for p in passages if p.doc == detour.NOTES_DOC]
+
+
+def _para(*sizes):
+    """One paragraph of sentences with these word counts."""
+    return " ".join("S%d %s." % (i, " ".join(["word"] * (n - 1))) for i, n in enumerate(sizes))
+
+
+def test_role_notes_are_a_document_of_their_own():
+    got = _with_notes()
+    assert [p.title for p in _mine(got)] == ["Who you would work with", "On call",
+                                             "Pay and the offer"]
+    assert [p.decline for p in _mine(got)] == [False, False, True]
+    assert [p for p in got if p.doc != detour.NOTES_DOC] == detour.corpus(PLAN)
+
+
+@pytest.mark.parametrize("notes", [None, "", "   \n\n", ["not", "text"], {"a": 1}])
+def test_no_notes_or_notes_of_another_shape_add_nothing(notes):
+    assert detour.corpus(dict(PLAN, role_notes=notes)) == detour.corpus(PLAN)
+
+
+def test_headingless_notes_are_split_into_paragraphs():
+    mine = _mine(_with_notes("Rosters come out four weeks ahead.\n\nHandover is at the "
+                             "bedside.\nIt takes thirty minutes."))
+    assert [p.text for p in mine] == ["Rosters come out four weeks ahead.",
+                                      "Handover is at the bedside. It takes thirty minutes."]
+    assert [p.cite for p in mine] == ["your notes", "your notes"]
+
+
+class Calls:
+    """A provider that gives each call its own answer, in order, and records the prompts."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls = []
+
+    async def complete(self, system, user, schema=None, max_tokens=400, **kw):
+        self.calls.append((system, user))
+        return Completion(text=json.dumps({"quote": self.answers.pop(0) if self.answers else ""}))
+
+
+def test_the_notes_are_read_whole_and_first():
+    """D22: one keyword-picked passage reached the answer for 18 of 38 questions on 03/12, and
+    the model quoted it right every time it did. Given the whole notes, it can always see it."""
+    p = Calls("You would report to Priya, the engineering lead")
+    said, cite = run(detour.answer(p, "Who would I report to?", _with_notes()))
+    assert said.startswith("You would report to Priya") and said.endswith("booking engine.")
+    assert cite == "your notes, Who you would work with"
+    assert len(p.calls) == 1
+    system, user = p.calls[0]
+    assert system == detour.NOTES_SYSTEM
+    assert "## Who you would work with" in user and "## On call" in user
+    assert "Nobody is put on call" in user
+
+
+def test_a_cannot_answer_section_is_never_shown_to_the_reader():
+    """The first prototype showed them, and the model read "The recruiter handles salary..." to
+    a candidate who had asked when they would find out how they did."""
+    p = Calls("The recruiter handles salary and any offer after the interviews.")
+    assert run(detour.answer(p, "What is the salary for this role?", _with_notes())) is None
+    assert len(p.calls) == 1, "the refusal it fell back to was composed from"
+    assert "recruiter" not in p.calls[0][1] and "Pay and the offer" not in p.calls[0][1]
+
+
+def test_when_the_notes_give_nothing_the_policy_document_answers():
+    p = Calls("", "The history page has a delete button on every row.")
+    said, cite = run(detour.answer(p, "How do I delete an interview?", _with_notes()))
+    assert "delete button" in said and cite == "how Mockingbird works, Deleting an interview"
+    assert [s for s, _ in p.calls] == [detour.NOTES_SYSTEM, detour.ABOUT_SYSTEM]
+    assert "Priya" not in p.calls[1][1]
+
+
+def test_a_quote_that_is_not_the_notes_own_words_falls_back_to_the_refusal():
+    """A fabrication from the notes is checked like any quote; the question then reaches the
+    policy document's refusal, which declines without a call."""
+    p = Calls("You would report to the chief executive, who sits in Melbourne.")
+    assert run(detour.answer(p, "Who would I report to?", _with_notes())) is None
+    assert len(p.calls) == 1
+
+
+def test_a_quote_across_a_paragraph_break_is_spoken_whole():
+    notes = ("# The team\n\nYou would work with four engineers.\n\n"
+             "The designer is shared with another team.")
+    both = "You would work with four engineers. The designer is shared with another team."
+    said, cite = run(detour.answer(Calls(both), "Who would I work with?", _with_notes(notes)))
+    assert said == both and cite == "your notes, The team"
+
+
+def test_without_notes_only_the_plan_and_the_policy_document_are_read(passages):
+    p = Said("The history page has a delete button on every row.")
+    run(detour.answer(p, "How do I delete an interview?", passages))
+    assert [s for s, _ in p.calls] == [detour.ABOUT_SYSTEM]
+
+
+@pytest.mark.parametrize("notes,ok", [("word " * 1000, True), ("word " * 1001, False),
+                                      (["a", "list"], False), (None, True)])
+def test_role_notes_are_capped_where_a_plan_is_checked(notes, ok):
+    """D22: read whole, the notes went wrong more often past 1,000 words."""
+    from app import session
+    plan = {"phases": []} if notes is None else {"phases": [], "role_notes": notes}
+    if ok:
+        assert session.check_plan(plan) is plan
+    else:
+        with pytest.raises(ValueError):
+            session.check_plan(plan)
+
+
+def test_a_long_notes_paragraph_is_cut_into_windows_at_sentence_ends():
+    body = _para(*[20] * 13)
+    got = detour._windows(body)
+    assert [len(w.split()) for w in got] == [80, 100, 80]
+    assert all(w.endswith(".") for w in got)
+    assert " ".join(got) == body
+
+
+def test_a_paragraph_at_the_limit_or_a_single_long_sentence_stays_whole():
+    for body in (_para(60, 60), _para(150)):
+        assert detour._windows(body) == [body]
+
+
+def test_sentences_longer_than_a_window_are_never_cut_inside():
+    assert [len(w.split()) for w in detour._windows(_para(130, 130))] == [130, 130]
+    assert [len(w.split()) for w in detour._windows(_para(10, 130, 10))] == [10, 130, 10]
+
+
+def test_each_window_keeps_its_heading():
+    mine = _mine(_with_notes("# The first month\n\n" + _para(*[20] * 13)))
+    assert len(mine) == 3 and {p.title for p in mine} == {"The first month"}
+
+
+def test_the_policy_document_is_never_cut(tmp_path):
+    long = tmp_path / "about.md"
+    long.write_text("# Long\n\n" + _para(*[20] * 13), encoding="utf-8")
+    assert len([p for p in detour.corpus(PLAN, policy=long)
+                if p.doc == detour.POLICY_DOC]) == 1

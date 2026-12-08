@@ -28,6 +28,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import detour
 from .score import CRITERIA
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -204,6 +205,15 @@ def check_plan(plan: dict) -> dict:
         if phase.get("scored") and not phase.get("rubric_criteria"):
             raise ValueError("phase %r is marked scored but names no rubric_criteria, so it "
                              "would contribute nothing to the report" % phase.get("id"))
+    notes = plan.get("role_notes")
+    if notes is not None:
+        if not isinstance(notes, str):
+            raise ValueError("role_notes must be text")
+        # The interviewer reads them whole; past the cap it went wrong more often (V1.3 D22).
+        words = len(notes.split())
+        if words > detour.NOTES_CAP_WORDS:
+            raise ValueError("the role notes are %d words; the limit is %d"
+                             % (words, detour.NOTES_CAP_WORDS))
     return plan
 
 

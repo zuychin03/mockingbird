@@ -4,6 +4,14 @@ Every release of Mockingbird. Dates are in Australian Eastern time.
 
 ## Unreleased
 
+### Changed
+
+- Questions you ask at the end about Mockingbird itself are answered more often, in everyday
+  wording too: "Are you an AI?", "Can I clear out my old practice runs?". The interviewer now
+  reads the whole page about how Mockingbird works, not one paragraph picked by its words, and
+  still says only that page's own sentences. Each question now takes one model call, so a
+  question it cannot answer can take a moment longer before the reply.
+
 ### Fixed
 
 - A pause the speech recogniser misheard is still read as a pause: "Now learn it up carefully"
