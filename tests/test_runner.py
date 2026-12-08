@@ -2505,6 +2505,119 @@ def test_the_stop_rule_lags_the_candidate_by_exactly_one_answer(tmp_path):
     assert r.seen == {"situation", "action", "result"}
 
 
+# ------------------------------- R5: an outcome in the answer just given (V1.3 P2, 03/12)
+OUTCOME_FIRST = {
+    "id": "outcome-first",
+    "phases": [{"id": "p1", "answer_shape": "open", "probe_budget": 6,
+                "focus_ladder": ["OUTCOME", "STEPS"], "questions": ["Question one?"]}],
+}
+
+
+class SlowParts(Parts):
+    async def __call__(self, question_id, question, utterance):
+        await asyncio.sleep(0.2)
+        return await super().__call__(question_id, question, utterance)
+
+
+def test_an_outcome_just_given_is_seen_before_outcome_is_asked(tmp_path):
+    parts = Parts(("result",))
+    r, state = adaptive([d("probe", "What steps did you take?")], parts, tmp_path,
+                        plan=OUTCOME_FIRST)
+
+    async def go():
+        await r.ask()
+        await r.submit("We cut the timeout and the error rate dropped to zero.")
+        assert "result" in r.seen
+        assert "extracted-first->STEPS" in state.turns[-1].guards
+        await r.settle()
+        assert parts.calls == 1, "extracted once, not again after the decision"
+    run(go())
+
+
+def test_an_answer_that_states_no_change_is_not_waited_on(tmp_path):
+    """`_settle` would drop its result anyway, so the turn does not pay for the extraction."""
+    parts = Parts(("result",))
+    r, state = adaptive([d("probe", "How did it turn out?")], parts, tmp_path,
+                        plan=OUTCOME_FIRST)
+
+    async def go():
+        await r.ask()
+        await r.submit("I spoke to the team about it.")
+        assert r.seen == set()
+        assert not any(g.startswith("extracted-first") for g in state.turns[-1].guards)
+    run(go())
+
+
+def test_a_slow_extraction_is_left_for_the_next_turn(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner_mod, "EXTRACT_FIRST_S", 0.05)
+    parts = SlowParts(("result",))
+    r, state = adaptive([d("probe", "How did it turn out?")], parts, tmp_path,
+                        plan=OUTCOME_FIRST)
+
+    async def go():
+        await r.ask()
+        await r.submit("In the end we shipped it two weeks early.")
+        assert r.seen == set()
+        assert "extracted-first" in state.turns[-1].guards
+        await r.settle()
+        assert r.seen == {"result"} and parts.calls == 1
+    run(go())
+
+
+class QuotedResult(Parts):
+    """Parts whose result is the given quote."""
+
+    def __init__(self, quote, *per_answer):
+        super().__init__(*per_answer)
+        self.quote = quote
+
+    async def __call__(self, question_id, question, utterance):
+        o = await super().__call__(question_id, question, utterance)
+        if o.result:
+            o.result = self.quote
+        return o
+
+
+def test_an_outcome_only_claimed_does_not_cancel_the_outcome_ask(tmp_path):
+    """Field scripts, 09/12: the UX script's planted gap was extracted as the result, passed
+    `states_change` on "after that", and R5 moved on where 1.2.1 asked how they knew."""
+    parts = QuotedResult("and after that it went well", ("result",))
+    r, state = adaptive([d("probe", "How did you know it worked?")], parts, tmp_path,
+                        plan=OUTCOME_FIRST)
+
+    async def go():
+        await r.ask()
+        await r.submit("So I changed it to a clearly labelled button, and after that it went "
+                       "well.")
+        assert "result" not in r.seen
+        assert "extracted-first" in state.turns[-1].guards
+        assert parts.calls == 1
+    run(go())
+
+
+def test_a_claimed_outcome_with_a_figure_is_a_result(tmp_path):
+    parts = QuotedResult("after that it went well, with 30% fewer calls", ("result",))
+    r, state = adaptive([d("probe", "What steps did you take?")], parts, tmp_path,
+                        plan=OUTCOME_FIRST)
+
+    async def go():
+        await r.ask()
+        await r.submit("We moved the button, and after that it went well, with 30% fewer calls.")
+        assert "result" in r.seen
+        assert "extracted-first->STEPS" in state.turns[-1].guards
+    run(go())
+
+
+def test_a_claimed_outcome_folded_after_the_decision_still_counts(tmp_path):
+    """Only R5's own turn reads a claim as no result; the later fold is as in 1.2.1."""
+    parts = QuotedResult("and after that it went well", ("result",))
+    r, _ = adaptive([d("probe", "one")], parts, tmp_path)
+    run(r.ask())
+    run(r.submit("We moved the button, and after that it went well."))
+    run(r.settle())
+    assert "result" in r.seen
+
+
 def test_one_barren_turn_does_not_close_the_question(tmp_path):
     """A candidate who rambles once and then delivers the result must not be cut off."""
     parts = Parts(("situation",), ("situation",), ("situation", "action"))

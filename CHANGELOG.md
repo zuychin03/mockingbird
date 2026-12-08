@@ -14,6 +14,10 @@ Every release of Mockingbird. Dates are in Australian Eastern time.
   "we tested it with 200 users". A word like "monitoring" or "dashboard" on its own no longer
   counts, so "the depot dashboard" or "heart monitors" still gets the follow-up. Design
   questions are unchanged: there, naming what you would measure is the answer.
+- The interviewer no longer asks how things turned out straight after you said so ("by the end
+  of the shift I was reading the monitors without help"). Before, it only noticed the outcome
+  one answer later. A claim with nothing behind it, like "after that it went well", still gets
+  asked how you knew. On those turns the reply can take about a second longer.
 
 ## 1.2.1 - 2026-12-02
 

@@ -66,6 +66,12 @@ ASSERTED = re.compile(
     r"better|successful)|no (?:problems|issues)|all good|turned out (?:well|fine)|"
     r"was the right call|it was fine)\b", re.I)
 
+
+def only_claimed(text: str, field: str | None = None) -> bool:
+    """An outcome claimed ("after that it went well") with no figure to show it."""
+    return bool(ASSERTED.search(text or "")) and not patterns(field)[0].search(text or "")
+
+
 SKIPPED = re.compile(
     r"\b(so we|so i just|and then it|eventually|in the end|ended up|anyway|"
     r"basically (?:we|i)|we just|i just)\b", re.I)

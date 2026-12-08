@@ -23,8 +23,8 @@ import time
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 
-from . import (budget, contract, detour as detour_mod, direction, fields, focus, guards,
-               intent, result_check, session)
+from . import (budget, contract, depth_signals, detour as detour_mod, direction, fields, focus,
+               guards, intent, result_check, session)
 from .history import History
 from .provider import Completion, Provider, ProviderError, is_local
 
@@ -41,6 +41,10 @@ from .provider import Completion, Provider, ProviderError, is_local
 # misfires on a candidate who rambles for a turn and then delivers the result. Measured 14/16
 # there, with both errors on the safe side.
 STALL_LIMIT = 2
+
+# The longest an OUTCOME turn waits for its answer's extraction (`_extract_first`). Every wait
+# in the R5 runs ended inside it (max 2.0 s, 03/12); past it the turn goes on without one.
+EXTRACT_FIRST_S = 2.5
 
 CLARIFY_LIMIT = 2
 CLARIFY_EXTRA = 1          # further attempts granted when the candidate declines the offer
@@ -340,6 +344,8 @@ class Runner:
         self.seen: set[str] = set()
         self.stalls = 0
         self._pending: asyncio.Task | None = None
+        # This answer was extracted before its decision, so `_observe_later` skips it.
+        self._extracted = False
         self.focus_used: set[str] = set()
         # What the CANDIDATE asked, kept apart from what they answered. Feeds the report and
         # bounds the closing phase; never reaches the extractor or the rubric.
@@ -719,6 +725,8 @@ class Runner:
         candidate is composing their reply -- dead time that costs the turn nothing. NFR-1
         measures the decision path, and this is not on it.
         """
+        if self._extracted:
+            return
         q = self.current
         # S/A/R questions only. A design answer has no situation, action or result (9.6), so
         # extracting them yields nothing and `stalls` would close the question for a reason
@@ -729,8 +737,9 @@ class Runner:
         self._pending = asyncio.ensure_future(
             self.observe_fn(q["question_id"], q["question"], utterance))
 
-    async def _settle(self) -> None:
-        """Fold any finished extraction into the triple. Safe to call at any time."""
+    async def _settle(self, claims: bool = True) -> None:
+        """Fold any finished extraction into the triple. Safe to call at any time. With
+        `claims` False, an outcome only claimed is not a result (R5's turn)."""
         task, self._pending = self._pending, None
         if task is None:
             return
@@ -744,8 +753,34 @@ class Runner:
         # in it, and 1c.5 asks for the error to fall on the probing side.
         if "result" in gained and not result_check.states_change(obs.result):
             gained.discard("result")
+        # "and after that it went well" passes `CHANGE` on "after that", and on an OUTCOME turn
+        # it would cancel the follow-up it is owed: the UX script's planted gap, missed only
+        # with R5 (field scripts, 09/12).
+        if ("result" in gained and not claims
+                and depth_signals.only_claimed(obs.result, self.field)):
+            gained.discard("result")
         self.stalls = 0 if gained - self.seen else self.stalls + 1
         self.seen |= gained
+
+    async def _extract_first(self, utterance: str) -> None:
+        """This answer's extraction folded into `seen` before the decision (R5, V1.3 P2).
+
+        Bounded by `EXTRACT_FIRST_S`. A slower one is left pending and folds at the next turn,
+        as `_observe_later`'s would have; either way it is not run twice."""
+        q = self.current
+        task = asyncio.ensure_future(self.observe_fn(q["question_id"], q["question"], utterance))
+        self._extracted = True
+        done, _ = await asyncio.wait({task}, timeout=EXTRACT_FIRST_S)
+        self._pending = task
+        if done:
+            await self._settle(claims=False)
+
+    def _next_focus(self, utterance: str) -> str | None:
+        q = self.current or {}
+        return focus.next_focus(utterance, self.focus_used, q.get("rubric_criteria") or [],
+                                q.get("focus_ladder") or [], self.seen,
+                                self.answers_this_question, self.field,
+                                q.get("observation_shape") == "design")
 
     async def settle(self) -> None:
         """For a harness that ends the process between turns; the loop does this itself."""
@@ -759,6 +794,7 @@ class Runner:
         self._audio = audio
         self._heard = heard
         await self._settle()
+        self._extracted = False
         q = self.current
         if q is None:
             return TurnOutcome("end", self._spoken("", finished=True), False, True)
@@ -845,15 +881,25 @@ class Runner:
         # Pick what to ASK ABOUT before asking. The model still writes the sentence; it no
         # longer chooses the sentence's purpose, which is where the repertoire ran out
         # (log 8.18).
-        want = focus.next_focus(utterance, self.focus_used,
-                                (self.current or {}).get("rubric_criteria") or [],
-                                (self.current or {}).get("focus_ladder") or [],
-                                self.seen, self.answers_this_question, self.field,
-                                (self.current or {}).get("observation_shape") == "design")
+        want = self._next_focus(utterance)
         t0 = time.perf_counter()
+        # R5: an outcome in this very answer reaches `seen` only through its extraction, which
+        # ran after the decision, so OUTCOME was asked for an outcome just given. On OUTCOME
+        # turns whose answer reads as a change (`_settle` drops any other result), extract
+        # first and pick again. Beside every decision instead, the one local slot queued it:
+        # +1.6 s a story turn. This way +1.2 s median on 5 of 8 OUTCOME turns, and OUTCOME
+        # is chosen on 35 of 773 stored decisions (03/12). `wall_ms` includes the wait.
+        refocused = None
+        if (want == "OUTCOME" and self.observe_fn and self._star_paced(q)
+                and result_check.states_change(utterance)):
+            await self._extract_first(utterance)
+            want = self._next_focus(utterance)
+            refocused = "extracted-first" if want == "OUTCOME" else "extracted-first->" + str(want)
         out, raw = await self._decide(utterance, [], want)
         say_raw = _raw_say(raw)
         g = guards.apply(raw, utterance, self.said_this_question)
+        if refocused:
+            g.applied.append(refocused)
 
         calls = 1
         speech_attempt: dict | None = None
