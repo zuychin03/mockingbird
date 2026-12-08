@@ -426,9 +426,9 @@ intentionally ignored by Git.
 
 ## Status
 
-Version 1.2.1. The text and spoken interview in six fields, rubric scoring, the report, the
+Version 1.2.2. The text and spoken interview in six fields, rubric scoring, the report, the
 planner with questions written from a job description, the cloud interviewer, the no-GPU path,
-transcript correction and comparison are implemented, with 1,414 automated tests passing. An
+transcript correction and comparison are implemented, with 1,488 automated tests passing. An
 interview can be planned from a job description or from a stock plan, reviewed and edited, saved,
 and then conducted. [CHANGELOG.md](CHANGELOG.md) lists what each release added and
 [ROADMAP.md](ROADMAP.md) what comes next.
@@ -634,16 +634,18 @@ cannot say what made it cannot be compared to a later one.
 ## Questions the candidate asks
 
 The closing phase answers them from documents: the plan for the interview, and one page saying
-what Mockingbird is and is not. Keyword retrieval over a few paragraphs, then one model call
-that is given a single passage and asked to answer from it -- and what comes back is checked
-against that passage before it is said, so an answer that drifts is replaced by the document.
+what Mockingbird is and is not. One model call is given both whole and asked to copy the
+sentences that answer. The copy has to be found in one passage before anything is said, and then
+that passage's own sentences are spoken, so an answer that drifts is never heard. Reading the
+whole page, rather than one paragraph picked by its words, is what lets everyday wording through:
+"Are you an AI?", "Can I clear out my old practice runs?".
 
-**It declines rather than inventing**, and declining is deterministic. A question nothing in the
-corpus covers never reaches the model. A question about the job — salary, team size, who you
-would report to — retrieves the paragraph that exists to say there is no company here to have an
-answer, and a paragraph marked that way is never composed from: it is retrieved so those
-questions cannot land on whatever else happens to share a word with them, and then the interview
-says it cannot answer for a real employer.
+**It declines rather than inventing.** A question about the job (the pay, the team, who you would
+report to) first meets a keyword check that only asks one thing: does it land on the section that
+exists to say there is no company here to have an answer? If it does, the interview says it
+cannot answer for a real employer, with no model call. That section is never shown to the model.
+A question the documents do not answer comes back with nothing that passes the check, and is
+declined the same way.
 
 That marker is written in the document, not detected in code. Which questions have no answer is
 an editorial decision, and a rule in Python would have to be kept in step with prose it cannot
