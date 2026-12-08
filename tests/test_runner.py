@@ -3699,7 +3699,9 @@ HOLDS = ["Yeah, I'll think this through carefully.", "Right, I'll make that clea
          "Now learn it up carefully.", "Moods ground that in the behaviors I heard.",
          "Third one, let me line that up. Fully with what we were tracking.",
          "So line it up carefully.", "Okay, let me tie that to what you said.",
-         "First one, let me think about that."]
+         "First one, let me think about that.",
+         # Live, 08/12.
+         "You know, and I lined that up cleanly.", "And I lined that up cleanly."]
 NOT_HOLDS = ["Let me line that up precisely. I replayed the same out of order sequences and "
              "confirmed the UI stayed confirmed.",
              "I'll put a cache in front of the database.", "I'd use a queue for it.",
@@ -3715,7 +3717,10 @@ NOT_HOLDS = ["Let me line that up precisely. I replayed the same out of order se
              "Set it up properly.", "Users tie that to their bank account.",
              "We based it on what you said.", "Third one. We dropped the feature.",
              "Carefully, with what we were tracking.",
-             "Let me explain. We cut the timeout to two seconds."]
+             "Let me explain. We cut the timeout to two seconds.",
+             # The past-tense shape: no opener, an adverb of doing, or a thing named.
+             "I lined that up cleanly.", "So I sorted that out properly.",
+             "So I sorted that out quickly.", "And I lined it up with the vendor.", "You know."]
 
 
 @pytest.mark.parametrize("text", HOLDS)

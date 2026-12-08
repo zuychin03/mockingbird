@@ -211,13 +211,14 @@ _SPOKEN_ASK = re.compile(
 # front" is an answer. Any manner adverb may follow ("Hang on, I'll pull that together plainly",
 # 28/11). Holds the recogniser garbled are read too (03/12): an unknown verb in a promise's shape,
 # grounding that points back at what was said, a pointer at part of the question, and a trailing
-# fragment that points back. Over the stored sessions it fires on 16 of 404 distinct answers, all
-# of them holds from the live interviews of 27/11 and 28/11, and on none of the 163 result gold
-# answers, the 925 practice answers or the 60 scripted ones.
+# fragment that points back, and a promise the recogniser put in the past (08/12). Over the stored
+# sessions it fires on 17 of 427 distinct answers, all of them holds from the live interviews of
+# 27/11, 28/11 and 08/12, and on none of the 163 result gold answers, the 925 practice answers or
+# the 60 scripted ones.
 HOLD_MAX_WORDS = 16
 
 _HOLD_FILLER = re.compile(r"^(?:ok(?:ay)?|right|sure|yeah|yes|yep|great|good|so|well|hmm+|um+|"
-                          r"uh+|ah|oh|alright|all right|cool|fine)$")
+                          r"uh+|ah|oh|alright|all right|cool|fine|you know)$")
 _HOLD_ACK = re.compile(r"^(?:that'?s an? |what an? |oh )?(?:good|great|fair|interesting|tough|"
                        r"nice|big|tricky|hard) (?:question|one|point|catch|twist|ask)$")
 _TIME = r"(?:sec|second|moment|minute|tick|bit)"
@@ -227,16 +228,18 @@ _HOLD_WAIT = re.compile(
     + r"^(?:bear with me|hold on|hang on)(?: a %s)?$|" % _TIME
     + r"^(?:just |still )?(?:thinking|i'?m (?:just |still )?thinking)(?: about (?:it|that|this))?$")
 # "spill": the recogniser's "spell" in that interview.
+_PROMISE_VERBS = frozenset("""
+    think see consider recall remember gather collect organise organize line lay set put pull
+    wind make spell spill walk talk explain clarify start frame unpack sort figure map sketch
+    structure take get go break tidy sum piece run answer work tell give describe cover pick
+    choose find try jump dig step back have double check recheck confirm verify
+""".split())
 _HOLD_PROMISE = re.compile(
     r"^(?:(?:ok(?:ay)?|right|sure|yeah|so|well|great|good|now|and|but|just|actually|first|"
     r"alright) )*"
     r"(?:let me|lemme|let'?s|i'?ll|i will|i'?m going to|i am going to|i'?m gonna|i want to|"
     r"i'?d like to|i need to|allow me to|(?:can|could|may) i|mind if i) (?:just |quickly )?"
-    r"(?:think|see|consider|recall|remember|gather|collect|organi[sz]e|line|lay|set|put|pull|"
-    r"wind|make|spell|spill|walk|talk|explain|clarify|start|frame|unpack|sort|figure|map|"
-    r"sketch|structure|take|get|go|break|tidy|sum|piece|run|answer|work|tell|give|describe|"
-    r"cover|pick|choose|find|try|jump|dig|step|back|have|double|check|recheck|confirm|verify)"
-    r"\b(.*)$")
+    r"(?:%s)\b(.*)$" % "|".join(sorted(_PROMISE_VERBS)))
 _HOLD_TAIL = frozenset("""
     that this it them those these you me my thoughts thought a an the one moment minute second
     sec bit little through out up over together down in into on about for with of to by from so
@@ -257,6 +260,10 @@ _HOLD_POINTER = re.compile(r"^(?:the |my |for the |on the )?(?:first|second|thir
 _HOLD_OPENERS = frozenset("ok okay right sure yeah so well great good now and but just actually "
                           "first alright hmm um uh".split())
 _HOLD_PARTICLES = frozenset("up out together through down".split())
+# "You know, and I lined that up cleanly." for "Let me line that up cleanly" (live, 08/12): a
+# promise verb in the past after an opener and "I", ending on how it will be said. Adverbs of
+# doing ("properly", "carefully") are left out: "So I sorted that out properly." is an answer.
+_HOLD_HOW = frozenset("cleanly clearly plainly precisely logically briefly concisely".split())
 _SUBJECTS = frozenset("i we they he she you it someone everyone nobody people users".split())
 # "Moods ground that in the behaviors I heard" for "Let me ground that in ...": the tail points
 # back at what the interviewer said. One unknown word may stand in for the garbled opener.
@@ -282,18 +289,33 @@ def _hold_clause(clause: str) -> bool:
     return bool(m) and all(_hold_tail_word(w) for w in re.findall(r"[a-z']+", m.group(1)))
 
 
-def _hold_garbled(clause: str) -> bool:
+def _after_opener(clause: str) -> list[str] | None:
+    """The clause's words after its openers, or None when it has no opener."""
     words = clause.split()
     lead = 0
     while lead < len(words) and words[lead] in _HOLD_OPENERS:
         lead += 1
-    rest = words[lead:]
-    if not lead or len(rest) < 3 or rest[1] not in ("it", "that", "this") \
+    return words[lead:] if lead else None
+
+
+def _hold_garbled(clause: str) -> bool:
+    rest = _after_opener(clause)
+    if not rest or len(rest) < 3 or rest[1] not in ("it", "that", "this") \
             or rest[2] not in _HOLD_PARTICLES:
         return False
     verb = rest[0]
     return (not verb.endswith("ed") and verb not in _SUBJECTS and len(verb) <= 7
             and all(_hold_tail_word(w) for w in rest[3:]))
+
+
+def _hold_past(clause: str) -> bool:
+    rest = _after_opener(clause)
+    if not rest or len(rest) != 5 or rest[0] != "i" or rest[2] not in ("it", "that", "this") \
+            or rest[3] not in _HOLD_PARTICLES or rest[4] not in _HOLD_HOW:
+        return False
+    verb = rest[1]
+    # lined -> line, sorted -> sort, mapped -> map
+    return verb.endswith("ed") and bool({verb[:-1], verb[:-2], verb[:-3]} & _PROMISE_VERBS)
 
 
 def _hold_ground(clause: str) -> bool:
@@ -315,7 +337,7 @@ def is_holding(utterance: str) -> bool:
             continue
         if _hold_clause(c):
             promise = bool(_HOLD_PROMISE.match(c))
-        elif _hold_garbled(c) or _hold_ground(c):
+        elif _hold_garbled(c) or _hold_ground(c) or _hold_past(c):
             promise = True
         elif promised and _HOLD_TRAIL.match(c):
             continue

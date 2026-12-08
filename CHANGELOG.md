@@ -7,8 +7,9 @@ Every release of Mockingbird. Dates are in Australian Eastern time.
 ### Fixed
 
 - A pause the speech recogniser misheard is still read as a pause: "Now learn it up carefully"
-  for "Now line it up carefully", or "Third one, let me line that up" followed by a fragment.
-  Before, the turn ended on it and the interviewer moved on or asked about the wrong thing.
+  for "Now line it up carefully", "You know, and I lined that up cleanly" for "Let me line that
+  up cleanly", or "Third one, let me line that up" followed by a fragment. Before, the turn ended
+  on it and the interviewer moved on or asked about the wrong thing.
 - The interviewer no longer asks how you measured something when your answer already said how
   you know: "the logs showed repeated lookups", "we checked the line and found it was kinked",
   "we tested it with 200 users". A word like "monitoring" or "dashboard" on its own no longer
