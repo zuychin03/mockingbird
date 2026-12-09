@@ -2,6 +2,18 @@
 
 Every release of Mockingbird. Dates are in Australian Eastern time.
 
+## 1.2.3 - 2026-12-09
+
+A fix to the end of the interview, found while testing 1.3.
+
+### Fixed
+
+- A question at the end with "should I" in it no longer ends the interview. "What should I bring
+  on my first day?" is now answered or declined like any other question. Before, the interviewer
+  thanked you and finished.
+- Asking the interviewer to repeat itself at the end ("Sorry, could you say that again?", "What
+  do you mean?") now repeats the closing question, rather than ending the interview.
+
 ## 1.2.2 - 2026-12-09
 
 Interviewer fixes from live interviews on 1.2.
@@ -13,6 +25,8 @@ Interviewer fixes from live interviews on 1.2.
   reads the whole page about how Mockingbird works, not one paragraph picked by its words, and
   still says only that page's own sentences. Each question now takes one model call, so a
   question it cannot answer can take a moment longer before the reply.
+- Questions at the end about the job itself, such as its pay, hours, manager or office, are
+  declined more reliably: there is no real employer behind the interview to answer them.
 
 ### Fixed
 
