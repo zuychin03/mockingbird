@@ -181,13 +181,27 @@ def asks_anything(utterance: str) -> bool:
     indirect one never has it. All three spoken closings stored by 28/11 asked something ("I'd
     ask how the team balances product deadlines with technical debt work...") and were thanked
     and closed; all 15 typed ones were read correctly with or without this.
+
+    Not the rest of CLARIFYING (1.2.3): mid-interview "should I" asks how to answer, but here it
+    asks about the job, and "What should I do if a patient starts going downhill?" was thanked
+    and closed.
     """
     text = utterance or ""
-    if CLARIFYING.search(text) or intent.asked_to_stop(text):
+    if asks_to_repeat(text) or _MOVING_ON.search(text) or intent.asked_to_stop(text):
         return False
     parts = sentences(text)
     return (any(s.rstrip().endswith("?") for s in parts) or bool(_INDIRECT_ASK.search(text))
             or any(_SPOKEN_ASK.match(s.strip()) for s in parts))
+
+
+def asks_to_repeat(utterance: str) -> bool:
+    """The closing's own line again, please: "Sorry, could you say that again?"."""
+    return bool(_REPEAT.search(utterance or ""))
+
+
+# The closing's share of CLARIFYING: the interviewer's line again, or moving on.
+_REPEAT = re.compile(r"\b(?:do you mean|say that again|(?:could|can) you repeat)\b", re.I)
+_MOVING_ON = re.compile(r"\b(?:can we move on|keep going on)\b", re.I)
 
 
 # "I asked how": the recogniser's "I'd ask how" in one of those closings.
@@ -200,7 +214,7 @@ _INDIRECT_ASK = re.compile(
 _SPOKEN_ASK = re.compile(
     r"^(?:and |so |also )?(?:what (?!a\b|an\b)|how (?!nice|great|lovely|kind|cool)|who |why |"
     r"when |where |which |is there |are there |do you |does |can you |could you |"
-    r"will i |would i |how's |what's )", re.I)
+    r"will i |would i |should i |shall i |how's |what's )", re.I)
 
 
 # Buying time before answering (live interview, 27/11/2026). "Yeah, I'll think this through

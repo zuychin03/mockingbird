@@ -696,6 +696,35 @@ def test_a_closing_with_nothing_to_ask_still_closes(tmp_path, said):
     assert out.closed_question and "closing->advance" in state.turns[-1].guards
 
 
+@pytest.mark.parametrize("said", [
+    "What should I do if a patient starts going downhill?",
+    "Should I bring anything on my first day?",
+    "should I read up on anything before I start",
+    "Shall I send my references through to you?",
+    "Do you want me to send through my portfolio?",
+    "What counts as overtime here?",
+])
+def test_a_closing_question_with_should_i_is_asked_not_closed(tmp_path, said):
+    """Mid-interview "should I" asks how to answer (CLARIFYING); in the closing it asks about
+    the job, and the interview thanked and closed on it (1.2.3, found in V1.3 P3 step 5)."""
+    r, state = build_closing(tmp_path)
+    run(r.ask())
+    out = run(r.submit(said))
+    assert not out.closed_question
+    assert "candidate-question->noted" in state.turns[-1].guards
+
+
+@pytest.mark.parametrize("said", ["Sorry, could you say that again?", "What do you mean?",
+                                  "Can you repeat the question?"])
+def test_a_repeat_request_in_the_closing_hears_the_closing_question_again(tmp_path, said):
+    r, state = build_closing(tmp_path)
+    run(r.ask())
+    out = run(r.submit(said))
+    assert not out.closed_question and state.turns[-1].guards == ["closing-repeat->reask"]
+    assert out.spoken.text == CLOSING_PLAN["phases"][0]["questions"][0]
+    assert run(r.submit("No, that's all from me.")).closed_question
+
+
 def test_the_closing_phase_is_bounded_by_detour_budget(tmp_path):
     r, state = build_closing(tmp_path)
     run(r.ask())

@@ -706,6 +706,9 @@ class Runner:
             self.awaiting_confirm = True
             self.confirm_narrowed = False
             g = guards.Guarded("clarify", CONFIRM_LINE, False, "", ["stop-detected->confirm"])
+        elif direction.asks_to_repeat(utterance):
+            # Empty say re-speaks the closing question; this used to close the interview.
+            g = guards.Guarded("reask", "", False, "", ["closing-repeat->reask"])
         else:
             # Nothing they said reads as a question, so they are done.
             g = guards.Guarded("advance", CLOSING_ACK, False, "", ["closing->advance"])
