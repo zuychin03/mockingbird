@@ -16,10 +16,12 @@ PATH = ROOT / "data" / "settings.json"
 
 # The acknowledgement cloud mode asks for. Its version is stored with the answer, and any
 # change to what is sent, or to this wording, bumps it so the person is asked again.
-ACK_VERSION = 1
+# 2 (1.3, D17): the role notes, which the closing reads whole when the candidate asks a question.
+ACK_VERSION = 2
 ACK_TEXT = ("In cloud mode the provider you choose receives the job description you paste, "
-            "every interview question, and the text of every answer, to read them. Your "
-            "recordings stay on this computer. The provider's own terms decide what it keeps.")
+            "any role notes you add, every interview question, and the text of every answer, "
+            "to read them. Your recordings stay on this computer. The provider's own terms "
+            "decide what it keeps.")
 
 MODES = ("local", "cloud")
 # setup_done: first run chose a mode (P3). hearing: answers are spoken, which in cloud mode on a

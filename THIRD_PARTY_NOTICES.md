@@ -10,6 +10,7 @@ redistributed by Mockingbird.
 
 | Work | Licence | Where |
 |---|---|---|
+| Space Grotesk, Copyright 2020 The Space Grotesk Project Authors | SIL Open Font License 1.1 | `ui/static/fonts/space-grotesk.woff2` |
 | Archivo, Copyright 2020 The Archivo Project Authors | SIL Open Font License 1.1 | `ui/static/fonts/archivo.woff2` |
 | Azeret Mono, Copyright 2021 The Azeret Project Authors | SIL Open Font License 1.1 | `ui/static/fonts/azeret-mono.woff2` |
 | Public Sans, Copyright 2015 The Public Sans Project Authors | SIL Open Font License 1.1 | `ui/static/fonts/public-sans.woff2` |

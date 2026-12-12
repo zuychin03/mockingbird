@@ -303,8 +303,11 @@ JD_INTRO = "The description as you pasted it, kept with this interview."
 def kind_of(info: dict) -> str:
     """The line the exports and History name the interview with, such as "Data analytics
     interview, planned from a job description"."""
-    return "%s interview%s" % (info["field_label"], ", planned from a job description"
+    line = "%s interview%s" % (info["field_label"], ", planned from a job description"
                                if info["job_description"] else "")
+    if info.get("library"):
+        line += ", from the library plan “%s”" % info["library"]
+    return line
 
 
 def about(session: dict) -> dict:
@@ -319,6 +322,8 @@ def about(session: dict) -> dict:
         "field_label": f.label,
         "measured": f.measured_note,
         "job_description": bool((plan.get("job_description") or {}).get("text")),
+        # The library plan's name when the interview started from one (V1.3 P4).
+        "library": (plan.get("library") or {}).get("name"),
         "generated": [{"question_id": q.get("question_id"), "question": q.get("question"),
                        "duty": duty[q.get("question")]}
                       for q in session.get("questions") or [] if q.get("question") in duty],

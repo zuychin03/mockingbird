@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="15 28 485 365" role="img" aria-labelledby="title">
   <title id="title">Mockingbird</title>
   <style>
-    :root { --logo-ink: #14222b; --logo-accent: #d8313a; }
+    :root { --logo-ink: #2b1821; --logo-accent: #e43b4a; }
     .ink { fill: var(--logo-ink); }
     .ink-stroke { fill: none; stroke: var(--logo-ink); }
     .accent { fill: var(--logo-accent); }
     @media (prefers-color-scheme: dark) {
-      :root { --logo-ink: #f2f4f7; --logo-accent: #f0646a; }
+      :root { --logo-ink: #fff9f1; --logo-accent: #fb434e; }
     }
   </style>
   <path class="ink-stroke" stroke-width="15" stroke-linecap="butt" d="M232 303 290 378M291 305l74 73"/>

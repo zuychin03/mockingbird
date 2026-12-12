@@ -1,15 +1,14 @@
 <script>
-  // The interview itself. Only the dialogue appears here: `ok`, the guard names and the
-  // posterior are judgement, and section 12 treats showing an assessment mid-session as a
-  // correctness bug. The API does not send them, and this page could not display them if it
-  // wanted to.
+  import SignalWave from '$lib/SignalWave.svelte';
   import Icon from '$lib/Icon.svelte';
   import Problem from '$lib/Problem.svelte';
+  import Header from '$lib/Header.svelte';
   import VoiceBar from '$lib/VoiceBar.svelte';
   import { set as setLive } from '$lib/live.svelte.js';
   import { refused, unreachable } from '$lib/problem.js';
   import {
     voice,
+    setLive as setHandsFree,
     say,
     hush,
     toggleTalking,
@@ -19,6 +18,8 @@
     disable as voiceOff
   } from '$lib/audio/voice.svelte.js';
 
+  let typing = $state(false);
+  let transcriptOpen = $state(false);
   let session = $state(null);
   let problem = $state(null);
   let busy = $state(false);
@@ -47,13 +48,13 @@
   const PLANS = [
     {
       path: 'data/interview_reviewed.json',
-      name: 'The plan you reviewed',
-      note: 'Whatever you last saved from the Plan page.'
+      name: 'Last saved plan',
+      note: ''
     },
     {
       path: 'config/interview_swe_general.json',
       name: 'Software engineering, general',
-      note: 'The standard mid-level plan. Fourteen questions, about an hour.'
+      note: 'Mid-level · 14 questions · About 1 hour'
     }
   ];
 
@@ -105,7 +106,8 @@
 
   async function start(path) {
     if (adopt(await send('/api/session/start', { plan_path: path }))) {
-      // Whatever was in the box belonged to the interview that just ended.
+      typing = false;
+      transcriptOpen = false;
       answer = '';
       heard = '';
       clearRecording();
@@ -115,7 +117,7 @@
 
   async function submit() {
     const text = answer.trim();
-    if (!text || busy) return;
+    if (!text || busy || capturing) return;
     // Show what they said for the whole wait. Clearing the box and appending nothing left a
     // model-length silence where their answer was nowhere on screen and the placeholder was
     // back in the empty composer, which reads as having lost it.
@@ -172,15 +174,28 @@
   const record = $derived(
     !session ? [] : pending ? session.turns.slice(0, -1) : session.turns
   );
-  const progress = $derived(
-    session && session.question_total
-      ? Math.min(1, (session.question_number - 1) / session.question_total)
-      : 0
-  );
+  const running = $derived(!!session && !session.done);
+  const capturing = $derived(['listening', 'tail', 'reading'].includes(voice.phase));
+  const composing = $derived(typing || !!answer || !!voice.recorded);
+
+  function toggleTyping() {
+    if (answer || voice.recorded) {
+      composer?.focus();
+      return;
+    }
+    if (typing) {
+      typing = false;
+      return;
+    }
+    if (voice.phase !== 'off' && voice.live) setHandsFree(false);
+    if (voice.phase === 'listening') toggleTalking();
+    typing = true;
+    queueMicrotask(() => composer?.focus());
+  }
 
   function reader(s) {
     const p = s.provider;
-    if (p.mode !== 'cloud') return 'Read on this computer';
+    if (p.mode !== 'cloud') return 'Local mode';
     let line = `Read by ${p.model} on ${p.label}${p.measured ? '' : ' (unmeasured)'}`;
     const u = s.usage || {};
     if (u.calls) {
@@ -268,10 +283,10 @@
   // every button's activation.
   $effect(() => {
     function onGlobalKey(e) {
-      if (e.key === 'Escape') return hush();
-      if (e.code !== 'Space' || voice.phase === 'off' || e.repeat) return;
+      if (e.key === 'Escape' && !document.querySelector('[popover]:popover-open')) return hush();
+      if (busy || !running || e.code !== 'Space' || voice.phase === 'off' || e.repeat) return;
       const el = e.target;
-      if (el?.isContentEditable || ['TEXTAREA', 'INPUT', 'BUTTON', 'A'].includes(el?.tagName))
+      if (el === box || el?.isContentEditable || ['TEXTAREA', 'INPUT', 'BUTTON', 'A', 'SELECT', 'SUMMARY'].includes(el?.tagName))
         return;
       e.preventDefault();
       toggleTalking();
@@ -300,32 +315,42 @@
   });
 </script>
 
-<main class:running={!!session}>
+<Header {running}>
+  {#if session?.provider}
+    <span class="reader">{#if session.provider.mode === 'local'}<Icon name="lock" size={14} />{/if}{reader(session)}</span>
+  {/if}
+  {#if running}
+    {#if session.started_at}
+      <span class="num time"><Icon name="clock" size={15} />{clock(elapsed)}</span>
+    {/if}
+    <button class="leave" aria-expanded={confirmLeave} disabled={busy || !!sending}
+      onclick={() => (confirmLeave = !confirmLeave)}>Leave</button>
+  {/if}
+</Header>
+
+<main class:running class:finished={session?.done} class:compact={composing || transcriptOpen || !!sending}>
   {#if !session}
     <div class="door">
-      <Problem {problem} onretry={resume} />
       <div class="door-title">
-        <div>
-          <h1>Sit an interview</h1>
-          <p class="lede">
-            Answer as you would out loud. Nothing here will tell you how you are doing; that is
-            what the report is for, and keeping it out of this room is the point.
-          </p>
-        </div>
-        <span class="seal">Assessment channel sealed</span>
+        <h1>Start an interview</h1>
+        <p class="lede">Choose a plan or <a href="/">create your own</a>.</p>
+        <div class="illustration"><SignalWave speaker="interviewer" /></div>
       </div>
-
+      <div class="options">
+      <Problem {problem} onretry={resume} />
+      <h2>Standard plans</h2>
       <div class="plans">
         {#each PLANS as p}
           <button class="plan" disabled={busy} onclick={() => start(p.path)}>
             <span class="plan-name">{p.name}</span>
-            <span class="plan-note">{p.note}</span>
+            {#if p.note}<span class="plan-note">{p.note}</span>{/if}
+            <Icon name="next" />
           </button>
         {/each}
       </div>
 
       <button class="ghost" onclick={() => (showPath = !showPath)}>
-        {showPath ? 'Hide' : 'Run a different plan'}
+        {showPath ? 'Hide file path' : 'Use a plan file'}
       </button>
       {#if showPath}
         <div class="other">
@@ -336,40 +361,13 @@
           </button>
         </div>
       {/if}
+      </div>
     </div>
   {:else}
-    <div class="head">
-      <div class="record-state">
-        <div class="state" class:live={!session.done}>
-          <span class="dot"></span>
-          {session.done ? 'Interview closed' : 'Interview live'}
-        </div>
-        <span class="protocol">Candidate record / assessment isolated</span>
-        <!-- FR-40: who is reading the answers, for the whole interview, without a click. -->
-        {#if session.provider}
-          <span class="protocol reader">{reader(session)}</span>
-        {/if}
-      </div>
-      <div class="counts">
-        <span class="num">{String(session.question_number).padStart(2, '0')}</span><span class="of"
-          >/{String(session.question_total).padStart(2, '0')}</span
-        >
-        {#if !session.done && session.started_at}
-          <span class="num time"><Icon name="clock" size={12} />{clock(elapsed)}</span>
-        {/if}
-        {#if !session.done}
-          <button class="ghost leave" aria-expanded={confirmLeave}
-            disabled={busy || !!sending} onclick={() => (confirmLeave = !confirmLeave)}>
-            Leave
-          </button>
-        {/if}
-      </div>
-    </div>
     {#if confirmLeave && !session.done}
       <div class="leaving" role="group" aria-label="Leave the interview">
         <p>
-          Leave this interview? What you have answered so far is kept, and History can score
-          it. You cannot come back to this interview.
+          Leave this interview? Your answers stay in History. You won’t be able to resume.
         </p>
         <div class="leaving-actions">
           <button class="go" disabled={busy || !!sending} onclick={leave}>Leave interview</button>
@@ -377,79 +375,105 @@
         </div>
       </div>
     {/if}
-    <div class="bar" style="--p: {progress}"></div>
+    {#if transcriptOpen || sending || session.done}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scrollable transcript needs keyboard focus.) -->
+      <div
+        class="record"
+        bind:this={box}
+        role="log"
+        tabindex="0"
+        aria-label="Interview transcript"
+      >
+        {#each record as turn, i (i)}
+          <div class="turn {turn.who}">
+            <span class="who">{turn.who === 'interviewer' ? 'Interviewer' : 'You'}</span>
+            <p>{turn.text}</p>
+          </div>
+        {/each}
 
-    <div
-      class="record"
-      bind:this={box}
-      role="log"
-      aria-label="Interview transcript"
-    >
-      {#each record as turn, i (i)}
-        <div class="turn {turn.who}">
-          <span class="who">{turn.who === 'interviewer' ? 'Interviewer' : 'You'}</span>
-          <p>{turn.text}</p>
-        </div>
-      {/each}
+        {#if sending}
+          <div class="turn candidate awaiting">
+            <span class="who">You</span>
+            <p>{sending}</p>
+            <p class="thinking" aria-live="polite">
+              <span class="sweep"><span></span></span>
+              Considering your answer <span class="num">{thinkingFor.toFixed(0)}s</span>
+            </p>
+          </div>
+        {/if}
 
-      {#if sending}
-        <div class="turn candidate awaiting">
-          <span class="who">You</span>
-          <p>{sending}</p>
-          <p class="thinking" aria-live="polite">
-            <span class="sweep"><span></span></span>
-            Considering your answer{#if voice.phase === 'off'}<span class="num">
-                {thinkingFor.toFixed(0)}s</span
-              >{/if}. This runs on your machine, so it takes a moment.
-          </p>
-        </div>
-      {/if}
-
-      {#if record.length === 0 && !sending}
-        <p class="empty">The interview starts here.</p>
-      {/if}
-    </div>
+        {#if record.length === 0 && !sending}
+          <p class="empty">The interview starts here.</p>
+        {/if}
+      </div>
+    {/if}
 
     {#if session.done}
       <div class="closed">
         {#if session.status === 'left'}
-          <h2>You left the interview.</h2>
-          <p>
-            What you answered before leaving is kept. Nothing was judged while you were talking;
-            <a href="/history">History</a> can score it, or delete it.
-          </p>
+          <h1>Interview ended</h1>
+          <p><a href="/history">View history</a></p>
         {:else}
-          <h2>That is the end of the interview.</h2>
+          <h1>Interview complete</h1>
           <p>
-            Nothing was judged while you were talking. The reading happens now, and it is under
-            <a href="/history">History</a>.
+            {#if session.session_id}
+              <a class="review-link" href="/history?s={encodeURIComponent(session.session_id)}">Review this interview <Icon name="next" /></a>
+            {:else}
+              <a href="/history">View history</a>
+            {/if}
           </p>
         {/if}
-        <!-- A finished interview stays live until another starts, and the picker only showed
-             when nothing was live -- so after one interview there was no way to sit a second. -->
         <Problem {problem} />
         <div class="again">
-          <span class="again-label">Start another</span>
+          <h2>Start another</h2>
           <div class="plans">
             {#each PLANS as p}
               <button class="plan" disabled={busy} onclick={() => start(p.path)}>
                 <span class="plan-name">{p.name}</span>
-                <span class="plan-note">{p.note}</span>
+                {#if p.note}<span class="plan-note">{p.note}</span>{/if}
+                <Icon name="next" />
               </button>
             {/each}
           </div>
         </div>
       </div>
     {:else}
+      <Problem {problem} />
       <div class="stage">
-        <Problem {problem} />
         <div class="prompt">
-          <span class="prompt-number num">Q{String(session.question_number).padStart(2, '0')}</span>
-          <h1 class="asking" aria-live="polite">{pending ?? ''}</h1>
+          <div class="position">
+            <div class="ticks" aria-hidden="true">
+              {#each Array(session.question_total) as _, i}
+                <i class:past={i + 1 < session.question_number} class:current={i + 1 === session.question_number}></i>
+              {/each}
+            </div>
+            Question {session.question_number} of {session.question_total}
+          </div>
+          <h1 class="asking" class:long={pending?.length > 140} aria-live="polite">{pending ?? ''}</h1>
+          {#if voice.phase !== 'off' && pending}
+            <button class="ghost hear" disabled={busy || !['idle', 'speaking'].includes(voice.phase)}
+              onclick={() => say(pending)}><Icon name="sound" /> Hear question</button>
+          {/if}
         </div>
-
-        <VoiceBar {busy} />
-
+        <VoiceBar {busy} {pending}>
+          {#snippet transcript()}
+            <button class="ghost toggle" aria-expanded={transcriptOpen} disabled={!!sending}
+              onclick={() => {
+                transcriptOpen = !transcriptOpen;
+                if (transcriptOpen) toBottom();
+              }}>
+              <Icon name="transcript" size={18} /> Transcript
+            </button>
+          {/snippet}
+          {#snippet keyboard()}
+            <button class="ghost toggle type" disabled={!!sending}
+              aria-expanded={composing} onclick={toggleTyping}>
+              <Icon name="keyboard" size={18} /> {answer || voice.recorded ? 'Edit answer' : typing ? 'Hide keyboard' : 'Type instead'}
+            </button>
+          {/snippet}
+        </VoiceBar>
+      </div>
+      {#if composing && !sending}
         <div class="composer">
           <textarea
             bind:this={composer}
@@ -458,97 +482,54 @@
             rows="3"
             readonly={busy}
             aria-label="Your answer"
-            placeholder={busy ? '' : 'Answer as you would say it out loud.'}
+            placeholder={busy ? '' : 'Type your answer'}
           ></textarea>
           <div class="send">
             <span class="keyhint">
-              <b>Enter</b> sends · <b>Shift + Enter</b> for a new line
+              <b>Enter</b> to send · <b>Shift + Enter</b> for a new line
             </span>
-            <button class="go" disabled={busy || !answer.trim()} onclick={submit}>
+            <button class="go" disabled={busy || capturing || !answer.trim()} onclick={submit}>
               {busy ? 'Sending' : 'Send'}
             </button>
           </div>
         </div>
-      </div>
+      {/if}
     {/if}
   {/if}
 </main>
 
 <style>
-  main {
-    max-width: 68rem;
-    margin: 0 auto;
-    padding: var(--s-6) var(--s-5) var(--s-8);
+  main { min-height: calc(100dvh - var(--strip-h, 80px)); }
+  main.running { display: flex; flex-direction: column; padding: 0 5vw; }
+  .door, main.finished {
+    display: grid;
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+    align-items: center;
+    gap: 8vw;
+    padding: 3rem 5vw;
+    min-height: inherit;
   }
-
-  /* A live interview is one screen: the question and the composer are always reachable and
-   * the transcript takes whatever is left. `dvh`, not `vh` -- on a phone `vh` counts the
-   * space behind the browser chrome and pushed Send under the fold. */
-  main.running {
-    height: calc(100dvh - var(--strip-h, 52px));
-    min-height: 24rem;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    padding: var(--s-4) var(--s-5) var(--s-5);
-  }
-
-  .door {
-    margin-top: var(--s-4);
-    padding: var(--s-7);
-    background: color-mix(in srgb, var(--bg-raised) 96%, transparent);
-    border: 1px solid var(--rule-strong);
-    border-top: 4px solid var(--signal);
-    box-shadow: var(--shadow);
-  }
-  .door-title {
+  main.finished { min-height: calc(100dvh - var(--strip-h, 80px)); }
+  .door h1, .closed h1 { font-size: clamp(2.5rem, 4.35vw, 5.5rem); line-height: 1.08; }
+  .illustration { height: clamp(10rem, 26vh, 20rem); margin: 1.5rem -3vw 0 -5vw; }
+  .lede { color: var(--fg-quiet); margin-top: 1rem; }
+  .lede a { color: var(--signal); }
+  .plans { margin: 1.25rem 0; border-top: 1px solid var(--rule-strong); }
+  .plans .plan {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--s-6);
-    align-items: start;
-    padding-bottom: var(--s-6);
-    border-bottom: 1px solid var(--rule-strong);
-  }
-  .door h1 {
-    font-size: var(--step-4);
-  }
-  .lede {
-    color: var(--fg-quiet);
-    font-size: var(--step-1);
-    max-width: var(--measure);
-    margin-top: var(--s-3);
-  }
-  .seal {
-    font-family: var(--font-data);
-    font-size: var(--step--2);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--signal);
-    border: 1px solid currentColor;
-    padding: 7px 9px;
-  }
-
-  .plans {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--s-3);
-    margin: var(--s-6) 0 var(--s-4);
-  }
-  .plan {
-    display: grid;
-    gap: 3px;
+    align-items: center;
+    gap: .25rem;
+    width: 100%;
     text-align: left;
-    background: var(--bg-raised);
-    border: 1px solid var(--rule);
+    background: transparent;
+    border: none;
     border-radius: 0;
-    padding: var(--s-4);
-    cursor: pointer;
-    transition: border-color 160ms var(--ease), background 160ms var(--ease);
+    border-bottom: 1px solid var(--rule);
+    padding: 1.4rem .25rem;
   }
-  .plan:hover:not(:disabled) {
-    border-color: var(--signal);
-    background: color-mix(in srgb, var(--review-blue) 8%, var(--bg-raised));
-  }
+  .plan :global(svg) { grid-column: 2; grid-row: 1 / 3; color: var(--signal); }
+  .plans .plan:hover:not(:disabled) { background: var(--bg-raised); }
   .plan:disabled {
     opacity: 0.5;
     cursor: not-allowed;
@@ -612,87 +593,9 @@
     border-color: var(--rule-strong);
   }
 
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--s-4);
-    padding: var(--s-3) var(--s-4);
-    background: color-mix(in srgb, var(--bg-sunk) 72%, transparent);
-    border: 1px solid var(--rule);
-    flex: none;
-  }
-  .record-state {
-    display: grid;
-    gap: 3px;
-  }
-  .state {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-2);
-    font-family: var(--font-structure);
-    font-size: var(--step--2);
-    font-weight: 600;
-    letter-spacing: 0.11em;
-    text-transform: uppercase;
-    color: var(--fg-faint);
-    white-space: nowrap;
-  }
-  .state.live {
-    color: var(--signal);
-  }
-  .protocol {
-    font-family: var(--font-data);
-    font-size: 0.6rem;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-    color: var(--fg-faint);
-  }
-  .reader {
-    color: var(--fg-quiet);
-    overflow-wrap: anywhere;
-  }
-  .state .dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: currentColor;
-  }
-  .state.live .dot {
-    animation: pulse 2.6s var(--ease) infinite;
-  }
-  @keyframes pulse {
-    0%,
-    100% {
-      box-shadow: 0 0 0 0 rgba(240, 83, 89, 0.55);
-    }
-    60% {
-      box-shadow: 0 0 0 6px rgba(240, 83, 89, 0);
-    }
-  }
-
-  .counts {
-    display: flex;
-    align-items: center;
-    gap: var(--s-4);
-    font-size: var(--step--1);
-    color: var(--fg);
-  }
-  .of {
-    color: var(--fg-faint);
-  }
-  .time {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    color: var(--fg-quiet);
-    font-size: var(--step--2);
-  }
-
-  .leave {
-    min-height: 36px;
-    padding: 6px 10px;
-  }
+  .reader { display: inline-flex; align-items: center; gap: .5rem; max-width: 24rem; text-align: right; font-size: .8125rem; }
+  .time { display: inline-flex; gap: .6rem; align-items: center; }
+  .leave:hover { border-color: var(--fg); }
   .leaving {
     display: flex;
     align-items: center;
@@ -715,26 +618,10 @@
     flex: none;
   }
 
-  .bar {
-    height: 3px;
-    background: var(--rule);
-    position: relative;
-    overflow: hidden;
-    flex: none;
-  }
-  .bar::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: var(--signal);
-    transform-origin: left;
-    transform: scaleX(var(--p));
-    transition: transform 520ms var(--ease);
-  }
-
   .record {
-    flex: 1 1 auto;
-    min-height: 0;
+    flex: none;
+    max-height: 45vh;
+    overflow-wrap: anywhere;
     overflow-y: auto;
     margin-top: var(--s-3);
     padding: var(--s-5) var(--s-5) var(--s-4);
@@ -743,31 +630,15 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-5);
-    /* Both edges, not just the top: hard-clipping the bottom sliced a line of dialogue in
-     * half straight into the composer's rule and read as a rendering fault. */
-    mask-image: linear-gradient(
-      to bottom,
-      transparent,
-      #000 var(--s-5),
-      #000 calc(100% - var(--s-4)),
-      transparent
-    );
   }
+  .running .record { max-height: clamp(7rem, 19vh, 14rem); }
   .empty {
     color: var(--fg-faint);
     font-size: var(--step--1);
   }
 
-  .turn .who {
-    display: block;
-    font-family: var(--font-structure);
-    font-size: var(--step--2);
-    font-weight: 600;
-    letter-spacing: 0.11em;
-    text-transform: uppercase;
-    color: var(--fg-faint);
-    margin-bottom: var(--s-1);
-  }
+  .turn .who { display: block; font: 600 .875rem var(--font-structure); color: var(--signal); margin-bottom: .5rem; }
+  .turn.interviewer .who { color: var(--interviewer-rose-gold); }
   .turn p {
     white-space: pre-wrap;
     max-width: var(--measure);
@@ -819,52 +690,36 @@
   }
 
   .stage {
-    flex: none;
-    margin-top: var(--s-3);
-    border: 1px solid var(--rule-strong);
-    border-top: 3px solid var(--signal);
-    padding: var(--s-5);
-    background: var(--bg-raised);
-    box-shadow: var(--shadow);
-  }
-
-  .prompt {
+    flex: 1;
     display: grid;
-    grid-template-columns: 3.25rem minmax(0, 1fr);
-    gap: var(--s-4);
-    align-items: start;
+    grid-template-columns: 49% 45%;
+    justify-content: space-between;
+    grid-template-rows: 1fr auto;
+    align-items: center;
   }
-  .prompt-number {
-    color: var(--signal);
-    font-size: var(--step--1);
-    padding-top: 0.4rem;
-    border-top: 1px solid currentColor;
-  }
-
-  /* The question being answered is the brightest thing on the screen. Everything behind it
-   * is deliberately dimmer. */
-  .asking:empty {
-    display: none;
-  }
+  .position, .ticks, .hear, .toggle { display: flex; align-items: center; gap: .6rem; }
+  .position { color: var(--fg-quiet); font-size: .875rem; gap: 1rem; }
+  .ticks { width: 7.5rem; gap: 3px; }
+  .ticks i { height: 4px; background: var(--rule); flex: 1; border-radius: 2px; }
+  .ticks .past { background: var(--rule-strong); }
+  .ticks .current { background: var(--signal); }
+  .prompt { padding-block: 2rem; min-width: 0; }
   .asking {
-    font-family: var(--font-prose);
-    letter-spacing: normal;
-    font-size: var(--step-3);
-    font-weight: 500;
-    line-height: 1.3;
-    color: var(--fg);
-    max-width: 38ch;
-    text-wrap: balance;
-    margin-bottom: var(--s-5);
-    animation: rise 420ms var(--ease) both;
+    margin: 1.5rem 0;
+    font-size: clamp(2.25rem, min(4.35vw, 7.3vh), 5rem);
+    line-height: 1.11;
+    overflow-wrap: anywhere;
   }
-  @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
-    }
-  }
-
+  .asking.long { font-size: clamp(1.75rem, 3vw, 3rem); }
+  .compact .stage :global(.monitor .art) { height: 17vh; }
+  .compact .prompt { padding-block: .75rem; }
+  .compact .asking { font-size: clamp(1.5rem, min(2.5vw, 3.8vh), 2.6rem); margin-block: .75rem; }
+  .compact .stage :global(.dock) { padding-block: .9rem; }
+  .hear, .toggle { font-family: var(--font-prose); font-size: .875rem; }
+  .hear { margin-left: -.875rem; }
+  .toggle { justify-self: start; }
+  .type { justify-self: end; }
+  .composer { padding-bottom: 1rem; }
   .composer textarea {
     resize: none;
     min-height: 5.5rem;
@@ -887,71 +742,42 @@
     color: var(--fg-quiet);
   }
 
-  .closed {
-    flex: none;
-    border-top: 1px solid var(--rule);
-    padding-top: var(--s-5);
-    max-width: var(--measure);
+  .finished .record {
+    grid-column: 2;
+    grid-row: 1;
+    max-height: calc(100dvh - var(--strip-h) - 6rem);
+    border: none;
+    border-left: 1px solid var(--rule);
+    background: transparent;
+    padding: 0 2.5rem;
   }
-  .closed p {
-    color: var(--fg-quiet);
-    margin-top: var(--s-2);
-  }
-  .closed a {
-    color: var(--signal);
-  }
-  .again {
-    margin-top: var(--s-6);
-  }
-  .again .plans {
-    margin: var(--s-3) 0 0;
-  }
-  .again-label {
-    font-family: var(--font-structure);
-    font-size: var(--step--2);
+  .closed { grid-column: 1; grid-row: 1; }
+  .closed p { margin-top: 1.5rem; }
+  .closed a { color: var(--signal); }
+  .closed .review-link {
+    display: inline-flex;
+    align-items: center;
+    gap: .75rem;
+    padding: .8rem 1.25rem;
+    color: var(--signal-fill-ink);
+    background: var(--signal-fill);
+    border-radius: var(--r-1);
     font-weight: 600;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--fg-faint);
+    text-decoration: none;
+  }
+  .again { margin-top: 2.5rem; }
+  .again h2 { font-size: 1.125rem; }
+  @media (max-width: 55rem) {
+    .door, main.finished { display: flex; flex-direction: column; align-items: stretch; }
+    .closed { order: -1; }
   }
 
   @media (max-width: 40rem) {
-    main {
-      padding: var(--s-5) var(--s-4) var(--s-7);
-    }
     main.running {
       padding: var(--s-3) var(--s-4) var(--s-4);
     }
-    .door {
-      margin: 0;
-      padding: var(--s-5) var(--s-4);
-      border-width: 0;
-      border-top-width: 3px;
-      box-shadow: none;
-    }
-    .door-title {
-      grid-template-columns: 1fr;
-      gap: var(--s-4);
-    }
-    .plans {
-      grid-template-columns: 1fr;
-    }
-    .protocol {
-      display: none;
-    }
     .record {
       padding-inline: var(--s-3);
-    }
-    .stage {
-      padding: var(--s-4);
-    }
-    .prompt {
-      grid-template-columns: 2.25rem minmax(0, 1fr);
-      gap: var(--s-3);
-    }
-    .asking {
-      font-size: var(--step-2);
-      margin-bottom: var(--s-4);
     }
     .send {
       flex-direction: column-reverse;
@@ -972,5 +798,12 @@
     .keyhint {
       text-align: center;
     }
+  }
+  @media (max-width: 48rem) {
+    .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; }
+    .reader { max-width: 44vw; font-size: .75rem; }
+    .prompt { padding-bottom: 0; }
+    .asking { font-size: 2rem; }
+    .toggle { padding-inline: .25rem; }
   }
 </style>

@@ -28,6 +28,10 @@ def _sessions_in_tmp(tmp_path, monkeypatch):
     monkeypatch.setattr(bank, "LOCAL", tmp_path / "bank_local.json")
     monkeypatch.setattr(bank, "LEGACY", tmp_path / "bank_1.1.json")
 
+    # The plan library is the user's own saved plans (V1.3 D11).
+    from app import library
+    monkeypatch.setattr(library, "PLANS", tmp_path / "plans")
+
     # Settings decide the provider and the voice; a developer's own cloud choice or key must not
     # reach a test, and no test may write the real file (V1.1_PLAN P2).
     from app import settings

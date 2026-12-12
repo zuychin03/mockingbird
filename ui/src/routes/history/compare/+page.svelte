@@ -1,6 +1,5 @@
 <script>
-  // Two interviews side by side (FR-25), from their reports as each was scored. Nothing here is
-  // re-scored, so every number matches the report it came from.
+  import Hint from '$lib/Hint.svelte';
   import { page } from '$app/state';
 
   import Icon from '$lib/Icon.svelte';
@@ -39,7 +38,9 @@
     ['a', 'Earlier'],
     ['b', 'Later']
   ];
-  const when = (iso) => (iso ? iso.replace('T', ' ').slice(0, 16) : 'unknown');
+  const when = iso => iso ? new Date(iso).toLocaleDateString('en-AU', {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC'
+  }) + ' · ' + iso.slice(11, 16) : 'Unknown date';
   const dashes = (s) => (s || '').replace(/ -- /g, ' - ');
   const labels = $derived(Object.fromEntries((data?.criteria ?? []).map((c) => [c.name, c.label])));
   const named = (met, want) =>
@@ -58,37 +59,17 @@
   ];
 </script>
 
-<main>
-  <span class="sheet-id num" aria-hidden="true">ARCHIVE MB-03 / COMPARISON</span>
-  <a class="back" href="/history"><Icon name="back" size={14} /> All interviews</a>
-
-  <div class="lede">
-    <h1>Two interviews</h1>
-    <p>
-      Side by side, as each report scored them. A criterion counts the answers it applied to,
-      so the totals can differ when the interviews asked different questions.
-    </p>
-  </div>
-
-  <Problem {problem} onretry={load} />
-
-  {#if busy}
-    <p class="waiting" aria-live="polite">
-      Reading both interviews. A report that was never opened is built now, by the model that
-      held that interview, which can take a minute.
-    </p>
-  {/if}
-
-  {#if data}
-    {#if data.note}<p class="plan-note">{data.note}</p>{/if}
-
-    <div class="pair heads">
+<main class="workspace">
+  <aside class="workspace-rail" data-surface="plum">
+    <a class="rail-back" href="/history"><Icon name="back" /> Interview history</a>
+    <h1>Compare interviews</h1>
+    {#if data}
       {#each SIDES as [k, name]}
-        <div class="head">
-          <span class="slug">{name}</span>
+        <div class="rail-section">
+          <p class="rail-meta">{name} · {when(data[k].started_at)}</p>
           <h2>{data[k].label}</h2>
-          <p class="meta num">
-            {when(data[k].started_at)} · {data[k].asked} asked · {data[k].answered} answered ·
+          <p class="meta">
+            {data[k].asked} asked · {data[k].answered} answered ·
             {data[k].scored} scored
           </p>
           {#if data[k].field_label}<p class="meta">{data[k].field_label}</p>{/if}
@@ -100,204 +81,113 @@
               {data[k].corrected} {data[k].corrected === 1 ? 'answer' : 'answers'} corrected before scoring
             </p>
           {/if}
-          <a class="open" href="/history?s={data[k].session_id}">Open the report</a>
+          <a class="open" href="/history?s={data[k].session_id}">Open report <Icon name="next" /></a>
         </div>
       {/each}
-    </div>
-
-    <section aria-labelledby="crit-head">
-      <h3 id="crit-head">every criterion</h3>
-      <table class="crit">
-        <thead>
-          <tr><th scope="col">Criterion</th><th scope="col">Earlier</th><th scope="col">Later</th></tr>
-        </thead>
-        <tbody>
-          {#each data.criteria as c (c.name)}
-            <tr>
-              <th scope="row">{c.label}<span class="desc">{dashes(c.description)}</span></th>
-              {#each SIDES as [k, name]}
-                <td data-side={name}>
-                  {#if c[k]}
-                    <span class="marks" aria-hidden="true">
-                      {#each { length: c[k].of } as _, i}<span class="tick" class:met={i < c[k].met}></span>{/each}
-                    </span>
-                    <span class="num count">{c[k].met}<span class="of">/{c[k].of}</span></span>
-                  {:else}
-                    <span class="none">not scored</span>
-                  {/if}
-                </td>
-              {/each}
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </section>
-
-    <section aria-labelledby="q-head">
-      <h3 id="q-head">question by question</h3>
-      {#each data.questions as q, n (n)}
-        <div class="question">
-          <p class="asked">{q.question}{#if q.duty}<span class="mark gen" title="Written by the model from the description"></span>{/if}</p>
-          {#if q.duty}<p class="from">From the description: <span class="duty">{q.duty}</span></p>{/if}
-          <div class="pair">
-            {#each SIDES as [k, name]}
-              <div class="side">
-                <span class="slug">{name}</span>
-                {#if !q[k]}
-                  <p class="none">Not asked in this interview.</p>
-                {:else if !q[k].answers.length}
-                  <p class="none">Not answered.</p>
-                {:else}
-                  {#each q[k].answers as text}<p class="said">{text}</p>{/each}
-                  {#if Object.keys(q[k].met).length}
-                    <p class="judged">Met: {named(q[k].met, true)}</p>
-                    <p class="judged">Missed: {named(q[k].met, false)}</p>
-                  {/if}
-                {/if}
-              </div>
-            {/each}
-          </div>
-        </div>
-      {/each}
-    </section>
-
-    {#if spoke}
-      <section aria-labelledby="d-head">
-        <h3 id="d-head">delivery</h3>
-        <p class="aside">How the answers were said. Never part of the score.</p>
-        <table class="crit figures">
+    {/if}
+  </aside>
+  <div class="workspace-main">
+    <Problem {problem} onretry={load} />
+    {#if busy}
+      <p class="waiting" aria-live="polite">Preparing both reports…</p>
+    {/if}
+    {#if data}
+      {#if data.note}<p class="plan-note">{data.note}</p>{/if}
+      <section aria-labelledby="crit-head">
+        <h2 class="workspace-title" id="crit-head">Scores by criterion
+          <Hint label="How scores compare">Each total counts only the answers assessed for that criterion.</Hint>
+        </h2>
+        <table class="crit">
           <thead>
-            <tr><th scope="col">Measure</th><th scope="col">Earlier</th><th scope="col">Later</th></tr>
+            <tr><th scope="col">Criterion</th><th scope="col">Earlier</th><th scope="col">Later</th></tr>
           </thead>
           <tbody>
-            {#each FIGURES as [key, label, show]}
+            {#each data.criteria as c (c.name)}
               <tr>
-                <th scope="row">{label}</th>
-                <td class="num" data-side="Earlier">{show(data.delivery.a[key])}</td>
-                <td class="num" data-side="Later">{show(data.delivery.b[key])}</td>
+                <th scope="row">{c.label}{#if c.description}<Hint label={c.label + ' details'}>{dashes(c.description)}</Hint>{/if}</th>
+                {#each SIDES as [k, name]}
+                  <td data-side={name}>
+                    {#if c[k]}
+                      <span class="marks" aria-hidden="true">
+                        {#each { length: c[k].of } as _, i}<span class="tick" class:met={i < c[k].met}></span>{/each}
+                      </span>
+                      <span class="num count">{c[k].met}<span class="of">/{c[k].of}</span></span>
+                    {:else}
+                      <span class="none">not scored</span>
+                    {/if}
+                  </td>
+                {/each}
               </tr>
             {/each}
           </tbody>
         </table>
       </section>
+
+      <section aria-labelledby="q-head">
+        <h2 id="q-head">Questions</h2>
+        {#each data.questions as q, n (n)}
+          <div class="question">
+            <p class="asked">{q.question}{#if q.duty}<span class="mark gen" title="Written by the model from the description"></span>{/if}</p>
+            {#if q.duty}<p class="from">From the description: <span class="duty">{q.duty}</span></p>{/if}
+            <div class="pair">
+              {#each SIDES as [k, name]}
+                <div class="side">
+                  <span class="slug">{name}</span>
+                  {#if !q[k]}
+                    <p class="none">Not asked in this interview.</p>
+                  {:else if !q[k].answers.length}
+                    <p class="none">Not answered.</p>
+                  {:else}
+                    {#each q[k].answers as text}<p class="said">{text}</p>{/each}
+                    {#if Object.keys(q[k].met).length}
+                      <p class="judged">Met: {named(q[k].met, true)}</p>
+                      <p class="judged">Missed: {named(q[k].met, false)}</p>
+                    {/if}
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          </div>
+        {/each}
+      </section>
+
+      {#if spoke}
+        <section aria-labelledby="d-head">
+          <h2 id="d-head">Delivery <Hint label="About delivery">Delivery does not affect scoring.</Hint></h2>
+          <table class="crit figures">
+            <thead>
+              <tr><th scope="col">Measure</th><th scope="col">Earlier</th><th scope="col">Later</th></tr>
+            </thead>
+            <tbody>
+              {#each FIGURES as [key, label, show]}
+                <tr>
+                  <th scope="row">{label}</th>
+                  <td class="num" data-side="Earlier">{show(data.delivery.a[key])}</td>
+                  <td class="num" data-side="Later">{show(data.delivery.b[key])}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </section>
+      {/if}
     {/if}
-  {/if}
+  </div>
 </main>
 
 <style>
-  main {
-    position: relative;
-    max-width: calc(var(--page) - 4rem);
-    margin: var(--s-7) auto var(--s-8);
-    padding: var(--s-6) var(--s-5) var(--s-8);
-    background: color-mix(in srgb, var(--bg-raised) 97%, transparent);
-    border: 1px solid var(--rule-strong);
-    box-shadow: var(--shadow);
-  }
-  .sheet-id {
-    position: absolute;
-    top: var(--s-3);
-    right: var(--s-4);
-    color: var(--fg-faint);
-    font-size: 0.6rem;
-    letter-spacing: 0.08em;
-  }
-  .back {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-2);
-    font-family: var(--font-structure);
-    font-size: var(--step--1);
-    color: var(--fg-quiet);
-    text-decoration: none;
-    padding: 9px 12px 9px 8px;
-    margin-left: -8px;
-    min-height: 44px;
-  }
-  .back:hover {
-    color: var(--signal);
-  }
-  .lede {
-    padding: var(--s-4) 0 var(--s-5);
-    margin-bottom: var(--s-5);
-    border-bottom: 2px solid var(--fg);
-  }
-  .lede h1 {
-    font-size: var(--step-4);
-  }
-  .lede p,
-  .waiting,
-  .plan-note,
-  .aside {
-    color: var(--fg-quiet);
-    max-width: var(--measure);
-    margin-top: var(--s-3);
-  }
-  .plan-note {
-    padding: var(--s-3) var(--s-4);
-    border-left: 2px solid var(--review-blue);
-    background: color-mix(in srgb, var(--review-blue) 6%, transparent);
-    margin: 0 0 var(--s-5);
-  }
-  .aside {
-    font-size: var(--step--1);
-    margin: 0 0 var(--s-3);
-  }
-
+  .waiting, .plan-note { color: var(--fg-quiet); }
+  .plan-note { margin-bottom: 1.5rem; }
+  .rail-section h2 { font-size: 1.25rem; margin: .5rem 0; }
+  .open { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; color: var(--fg); text-decoration: none; }
+  .open:hover { color: var(--signal); }
+  .meta { font-size: .8125rem; color: var(--fg-quiet); }
+  section + section { margin-top: 2.5rem; }
+  section h2 { margin-bottom: 1rem; }
   .pair {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: var(--s-5);
   }
-  .heads .head {
-    padding-top: var(--s-3);
-    border-top: 1px solid var(--rule-strong);
-  }
-  .slug {
-    display: block;
-    font-family: var(--font-structure);
-    font-size: var(--step--2);
-    font-weight: 600;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--review-blue-deep);
-  }
-  .head h2 {
-    font-size: var(--step-2);
-    margin-top: var(--s-1);
-  }
-  .meta {
-    color: var(--fg-quiet);
-    font-size: var(--step--1);
-    margin-top: var(--s-1);
-  }
-  .open {
-    display: inline-block;
-    margin-top: var(--s-2);
-    font-size: var(--step--1);
-    color: var(--fg-quiet);
-    text-decoration: none;
-    border-bottom: 1px solid var(--rule-strong);
-  }
-  .open:hover,
-  .open:focus-visible {
-    color: var(--signal);
-    border-bottom-color: var(--signal);
-  }
-
-  section {
-    margin-top: var(--s-7);
-  }
-  h3 {
-    font-family: var(--font-structure);
-    font-size: var(--step--2);
-    font-weight: 600;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--review-blue-deep);
-    margin-bottom: var(--s-4);
-  }
-
   .crit {
     width: 100%;
     border-collapse: collapse;
@@ -309,8 +199,6 @@
     font-family: var(--font-structure);
     font-size: var(--step--2);
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
     color: var(--fg-faint);
     text-align: left;
     padding: 0 var(--s-4) var(--s-2) 0;
@@ -326,13 +214,6 @@
     padding: var(--s-3) var(--s-4) var(--s-3) 0;
     white-space: nowrap;
     width: 22%;
-  }
-  .desc {
-    display: block;
-    font-family: var(--font-prose);
-    font-weight: 400;
-    color: var(--fg-quiet);
-    margin-top: 2px;
   }
   .marks {
     display: inline-flex;
@@ -420,12 +301,6 @@
   }
 
   @media (max-width: 40rem) {
-    main {
-      margin: 0;
-      padding: var(--s-6) var(--s-4) var(--s-7);
-      border-width: 0;
-      box-shadow: none;
-    }
     .pair {
       grid-template-columns: 1fr;
       gap: var(--s-4);

@@ -139,9 +139,10 @@ For a computer without a capable GPU, Settings can hand the interviewer to a clo
 through its OpenAI-compatible API, with your own key: OpenAI, OpenRouter, Google Gemini or
 Groq. One provider holds the whole interview, its scoring included.
 
-Settings says what is sent before anything is: the job description, every question and the
-text of every answer. Recordings are not sent; speech is recognised on the computer in every
-mode. The acknowledgement carries a version, and changing its wording asks again.
+Before you enable cloud mode, Settings asks you to confirm that your provider receives the
+job description, any role notes, each question and the text of every answer. Version 1.2.4
+asks existing cloud users to confirm the updated notice once. Speech recognition runs on
+your computer and recordings stay there.
 
 `config/cloud_models.json` lists only models that passed the gate the local model passed (over
 the 49 product fixtures and 118 held-out answers), each with its results and the date it was
@@ -357,6 +358,7 @@ app/
   fields.py        the six interview fields, from config/fields.json
   bank.py          the curated question bank and its closed competency vocabulary
   planner.py       description -> competencies -> plan; generation, and stock plans
+  library.py       saving, reusing, importing and exporting interview plans
   review.py        the operations a person performs on a plan before it is run
   resume.py        carrying a live session between processes
   audio.py         PCM framing, the wire protocol, where to cut a growing answer
@@ -373,8 +375,8 @@ api/
 ui/
   src/lib/         design tokens, the shared on-air state, the icon set
   src/lib/audio/   the browser half of the transport, and the phase machine
-  src/routes/      plan, interview, history (with compare), settings, and first-run setup
-  static/fonts/    the three faces, self-hosted so the app renders offline
+  src/routes/      plan, library, interview, history (with compare), settings and setup
+  static/fonts/    the four faces, self-hosted so the app renders offline
 docs/              ARCHITECTURE.md, how the parts fit together, and an HTML explorer of it
 config/            interview plans, the question bank, and what the interview may say
                    about itself (about.md)
@@ -426,12 +428,11 @@ intentionally ignored by Git.
 
 ## Status
 
-Version 1.2.3. The text and spoken interview in six fields, rubric scoring, the report, the
-planner with questions written from a job description, the cloud interviewer, the no-GPU path,
-transcript correction and comparison are implemented, with 1,497 automated tests passing. An
-interview can be planned from a job description or from a stock plan, reviewed and edited, saved,
-and then conducted. [CHANGELOG.md](CHANGELOG.md) lists what each release added and
-[ROADMAP.md](ROADMAP.md) what comes next.
+Version 1.2.4 supports text and voice interviews in six fields, with local and cloud
+interviewers, rubric scoring, transcript correction and report comparison. Start with
+a job description or a stock plan, then review the questions and save them to **Library**
+for reuse. When exporting a plan, choose whether to include the job description and role
+notes. See [CHANGELOG.md](CHANGELOG.md) for changes and [ROADMAP.md](ROADMAP.md) for plans.
 
 The paired acceptance control passes on a fresh run of each profile: a junior-to-mid interview
 closed all 14 questions in 25 turns and a strong one in 16, with no reask, family crossing,
@@ -445,17 +446,11 @@ non-deterministic on this GPU path — two runs of one build measured 50.0% and 
 comparisons between sessions are worthless unless the arms are interleaved: the same build has
 measured 20% apart depending on how warm the GPU was.
 
-The browser interface is built. It is one page per stage of a run: a **plan** as a numbered
-running order with per-phase durations, which you edit and approve before anything is asked; the
-**interview** itself, which you can leave partway through and keep what you answered; and a
-**history** of past interviews with the report for any one of them
-and a side-by-side comparison of any two. **Settings** chooses the interviewer, the voice and
-speech recognition, and a **setup** page handles the first start.
-
-Its design follows the product's own rule that no judgement reaches the candidate mid-interview.
-The interview is a dark studio under a red on-air light; the plan and the report are that
-studio's paperwork on a pale ground. Red carries exactly two meanings and no others: on air, or
-this needs your decision. Nothing in the interview scores, ranks or congratulates.
+In **Plan**, edit the running order and approve questions marked in amber. In **Interview**,
+the rose gold wave follows the interviewer and the coral wave follows your microphone.
+Scoring waits until you open **Report**, where each question groups the transcript,
+evidence and delivery feedback. **History** lets you revisit interviews and compare two
+reports side by side. **Settings** controls the interviewer, voice and speech recognition.
 
 Serving it needs the optional `web` extra and one build:
 

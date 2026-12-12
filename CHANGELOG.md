@@ -2,6 +2,28 @@
 
 Every release of Mockingbird. Dates are in Australian Eastern time.
 
+## 1.2.4 - 2026-12-13
+
+### Added
+
+- Save reviewed plans in Library and reuse the same questions. You can import and export
+  plans, and choose whether to include the job description and role notes when exporting.
+
+### Changed
+
+- Cloud users need to confirm the updated notice once. It now lists role notes among the
+  text sent to the selected provider. Recordings stay on this computer.
+- Signal is now Mockingbird's colour palette. Plans and reports use warm paper and plum,
+  with coral controls in the dark interview room. The bird icon and exported HTML reports
+  use the same colours. Amber still marks questions awaiting approval.
+- Plan keeps approval beside the running order. Interview pairs the question with a
+  microphone display that responds to speech. Report groups evidence, transcript and
+  delivery by question, with the full assessment available in Overview.
+- Library, History, Compare, Settings, Setup and transcript review share the Signal sidebar.
+  Secondary actions and explanatory text move into menus and keyboard-accessible hints.
+- Interviewer playback drives a rose gold wave. The microphone drives a coral wave.
+- Space Grotesk is bundled locally for headings and prompts.
+
 ## 1.2.3 - 2026-12-09
 
 A fix to the end of the interview, found while testing 1.3.

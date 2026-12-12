@@ -145,15 +145,13 @@ def test_moving_reorders_without_losing_anything(client, started):
     assert after != before and sorted(after) == sorted(before)
 
 
-def test_saving_writes_a_plan_the_runner_accepts(client, started, tmp_path):
+def test_saving_writes_a_plan_the_runner_accepts(client, started, tmp_path, monkeypatch):
     from app import session as sess
+    monkeypatch.setattr(api, "ROOT", tmp_path)
+    (tmp_path / "data").mkdir()
     r = client.post("/api/plan/save", json={"path": "data/api_test_plan.json"})
     assert r.status_code == 200, r.text
-    out = api.ROOT / r.json()["saved"]
-    try:
-        assert sess.load_plan(out)
-    finally:
-        out.unlink(missing_ok=True)
+    assert sess.load_plan(tmp_path / r.json()["saved"])
 
 
 def test_a_plan_cannot_be_saved_outside_the_project(client, started):

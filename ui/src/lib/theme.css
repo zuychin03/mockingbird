@@ -1,16 +1,11 @@
-/* Mockingbird's design tokens. An engineering review packet and its sealed live room.
- *
- * Two grounds, deliberately: the session is a sealed carbon room, everything else is the
- * review packet. That is not decoration -- it is the product's one inviolable rule made
- * visible, so a candidate can tell at a glance whether they are in the room where nothing
- * judges them or in the room where the judging is written down.
- *
- * Colour has exactly two jobs here and no others. Tally red means on air, or means this needs
- * your decision. Cue amber means proposed and not yet approved. Nothing else is coloured, and
- * nothing signals quality: a green tick beside an answer would be an assessment leaking into
- * a surface that must not carry one.
- */
+/* Signal palette. Text, marks and filled controls have separate contrast roles. */
 
+@font-face {
+  font-family: 'Space Grotesk';
+  src: url('/fonts/space-grotesk.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
 @font-face {
   font-family: 'Archivo';
   src: url('/fonts/archivo.woff2') format('woff2-variations');
@@ -34,48 +29,60 @@
 }
 
 :root {
-  --studio-900: #0b1216;
-  --studio-800: #111c22;
-  --studio-750: #18262d;
-  --studio-700: #263941;
-  --studio-600: #3a5058;
+  --studio-900: #190f15;
+  --studio-800: #21171d;
+  --studio-750: #38242d;
+  --studio-700: #513740;
+  --studio-600: #9f6e7d;
 
-  /* Paper is cool enough to read as a working drawing, not a lifestyle page. */
   --paper-000: #ffffff;
-  --paper-050: #f8f8f4;
-  --paper-100: #eff0eb;
-  --paper-200: #e5e7e1;
-  --paper-300: #d1d6d0;
-  --paper-400: #aeb8b2;
+  --paper-050: #fffefd;
+  --paper-100: #fffaf7;
+  --paper-200: #f5eae9;
+  --paper-300: #e2d3d4;
+  --paper-400: #977780;
 
-  --ink-900: #14222b;
-  --ink-500: #4f5e66;
-  --ink-400: #596a72;
+  --ink-900: #2b1821;
+  --ink-500: #715c64;
+  --ink-400: #776268;
 
-  --lit-100: #f2f4f7;
-  --lit-300: #abb9bf;
-  --lit-500: #8ea0a7;
+  --lit-100: #fff9f1;
+  --lit-300: #d7bec4;
+  --lit-500: #bf9fa9;
 
-  --review-blue: #315d6b;
-  --review-blue-deep: #234650;
-  --grid-fine: rgba(49, 93, 107, 0.075);
-  --grid-major: rgba(49, 93, 107, 0.12);
-  --grid-fine-dark: rgba(171, 185, 191, 0.045);
-  --grid-major-dark: rgba(171, 185, 191, 0.075);
+  --plum: #351923;
+  --plum-raised: #603241;
+  --plum-rule: #68404a;
+  --plum-ink: #fff9f5;
+  --plum-quiet: #e5c9ce;
+  --plum-action: #ff756f;
+  --plum-action-ink: #2a0d15;
+  --review-quote: #9a2136;
 
-  /* The two signals. Every value here was solved against the ground it is used on rather
-   * than picked: each clears 4.5:1 for text on both that room's ground and its raised
-   * surface. `--tally` is the lamp and the marks, which are not text; `--tally-lit` is the
-   * same red taken up until "ON AIR" reads at 11px on the studio ground. */
-  --tally: #d8313a;
-  --tally-lit: #f0646a;
-  --tally-brighter: #ff767b;
-  --tally-ink: #aa1720;
-  --tally-ink-deep: #861018;
+  --tally: #e43b4a;
+  --tally-ink: #bb2337;
+  --tally-ink-deep: #941a2c;
+  --tally-lit: #ff645e;
+  --tally-fill: #f95057;
+  --tally-brighter: #ff756d;
+  --tally-dark: #240f16;
+  --tally-mark: #fb434e;
+  --wave-shadow: #a91a40;
+  --wave-red: #fd4356;
+  --wave-peach: #ff896c;
+  --wave-coral: #ff424c;
+  --wave-light: #f9ad92;
+  --interviewer-shadow: #854253;
+  --interviewer-rose: #e5988d;
+  --interviewer-rose-gold: #ffdbb2;
+  --interviewer-blush: #e69d86;
+  --interviewer-light: #ffedd9;
+
   --cue: #dd9a24;
-  --cue-ink: #7d5406;
+  --cue-ink: #765005;
+  --cue-paper: #f5e8be;
 
-  --font-structure: 'Archivo', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-structure: 'Space Grotesk', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-prose: 'Public Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-data: 'Azeret Mono', ui-monospace, 'Cascadia Mono', 'Consolas', monospace;
 
@@ -96,22 +103,24 @@
   --s-7: 3rem;
   --s-8: 4.5rem;
 
-  --r-1: 1px;
-  --r-2: 2px;
+  --r-1: 6px;
+  --r-2: 8px;
 
   --measure: 68ch;
   --page: 78rem;
 
-  --lift: 0 2px 3px rgba(20, 34, 43, 0.08), 0 18px 36px -24px rgba(20, 34, 43, 0.36);
+  --lift: 0 2px 3px rgba(43, 24, 33, 0.08), 0 18px 36px -24px rgba(43, 24, 33, 0.36);
   --lift-studio: 0 2px 3px rgba(0, 0, 0, 0.4), 0 18px 40px -22px rgba(0, 0, 0, 0.8);
 
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Role tokens. Every surface below reads these, never the raw scale, so a route can hand the
- * whole page to the studio by flipping one attribute. */
 :root,
 [data-room='document'] {
+  color-scheme: light;
+  --brand-accent: var(--tally);
+  --review-tint: var(--plum-raised);
+  --review-heading: var(--plum);
   --bg: var(--paper-100);
   --bg-raised: var(--paper-050);
   --bg-sunk: var(--paper-200);
@@ -124,18 +133,17 @@
   --signal-bright: var(--tally);
   --pending: var(--cue-ink);
   --shadow: var(--lift);
-  --selection: rgba(189, 17, 25, 0.16);
+  --selection: rgba(187, 35, 55, 0.16);
 
-  /* The primary control is inked onto paper here and lit on a panel in the studio, so the
-   * two rooms invert it. Both hover states raise contrast rather than lowering it: ink gets
-   * darker, a lamp gets brighter. The first version brightened the paper button on hover and
-   * took its label from 6.5:1 to 4.0:1, which is backwards. */
   --signal-fill: var(--tally-ink);
   --signal-fill-hover: var(--tally-ink-deep);
-  --signal-fill-ink: #ffffff;
+  --signal-fill-ink: var(--paper-000);
 }
 
 [data-room='studio'] {
+  color-scheme: dark;
+  --brand-accent: var(--tally-mark);
+  --review-tint: var(--lit-300);
   --bg: var(--studio-800);
   --bg-raised: var(--studio-750);
   --bg-sunk: var(--studio-900);
@@ -148,11 +156,32 @@
   --signal-bright: var(--tally-lit);
   --pending: var(--cue);
   --shadow: var(--lift-studio);
-  --selection: rgba(240, 83, 89, 0.28);
+  --selection: rgba(255, 100, 94, 0.28);
 
-  --signal-fill: var(--tally-lit);
+  --signal-fill: var(--tally-fill);
   --signal-fill-hover: var(--tally-brighter);
-  --signal-fill-ink: #1b0c0c;
+  --signal-fill-ink: var(--tally-dark);
+}
+
+[data-surface='plum'] {
+  color-scheme: dark;
+  --bg: var(--plum);
+  --bg-raised: var(--plum-raised);
+  --bg-sunk: var(--studio-800);
+  --fg: var(--plum-ink);
+  --fg-quiet: var(--plum-quiet);
+  --fg-faint: var(--lit-300);
+  --rule: var(--plum-rule);
+  --rule-strong: var(--studio-600);
+  --signal: var(--plum-action);
+  --signal-bright: var(--plum-action);
+  --signal-fill: var(--plum-action);
+  --signal-fill-hover: #ff8c8c;
+  --signal-fill-ink: var(--plum-action-ink);
+  --pending: var(--cue);
+  --selection: rgba(255, 117, 111, 0.28);
+  background: var(--bg);
+  color: var(--fg);
 }
 
 *,
@@ -161,8 +190,6 @@
   box-sizing: border-box;
 }
 
-/* The room token lives on <html>, so the ground under a short page is the room's own
- * ground. Painting a fixed colour here put a near-black band below every light page. */
 html {
   background: var(--bg);
   transition: background 320ms var(--ease);
@@ -180,27 +207,6 @@ body {
   transition: background 320ms var(--ease), color 320ms var(--ease);
 }
 
-html[data-room='document'] body {
-  background-color: var(--paper-100);
-  background-image:
-    linear-gradient(var(--grid-major) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-major) 1px, transparent 1px),
-    linear-gradient(var(--grid-fine) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-fine) 1px, transparent 1px);
-  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
-}
-
-html[data-room='studio'] body {
-  background-color: var(--studio-800);
-  background-image:
-    linear-gradient(var(--grid-major-dark) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-major-dark) 1px, transparent 1px),
-    linear-gradient(var(--grid-fine-dark) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-fine-dark) 1px, transparent 1px);
-  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
-}
-
-/* The surfaces nobody draws still belong to the design. */
 ::selection {
   background: var(--selection);
   color: var(--fg);
@@ -253,6 +259,7 @@ select {
 
 textarea,
 input[type='text'],
+input[type='search'],
 input:not([type]) {
   width: 100%;
   background: var(--bg-raised);
@@ -283,7 +290,8 @@ h2,
 h3 {
   font-family: var(--font-structure);
   font-weight: 600;
-  letter-spacing: -0.026em;
+  letter-spacing: -0.035em;
+  line-height: 1.14;
   text-wrap: balance;
   margin: 0;
 }
@@ -301,14 +309,94 @@ p {
   margin: 0;
 }
 
-/* A slug is the rundown's name for a row. Everywhere it appears it is set the same way. */
-.slug {
-  font-family: var(--font-structure);
-  font-size: var(--step--2);
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+.workspace {
+  display: grid;
+  grid-template-columns: 32% minmax(0, 1fr);
+  min-height: calc(100dvh - var(--strip-h, 80px));
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+.workspace-rail {
+  position: sticky;
+  top: var(--strip-h, 80px);
+  height: calc(100dvh - var(--strip-h, 80px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: clamp(1.5rem, 5vh, 4rem) 4vw;
+  overflow: auto;
+}
+.workspace-rail h1 {
+  font-size: clamp(2.1rem, 3.5vw, 4rem);
+  line-height: 1.08;
+  margin: .5rem 0 .8rem;
+  width: 100%;
+}
+.workspace-rail h1.long { font-size: clamp(1.75rem, 2.85vw, 3.75rem); }
+.rail-meta { color: var(--fg-quiet); font-size: clamp(.8125rem, 1vw, .9375rem); }
+.rail-meta + .rail-meta { margin-top: .65rem; }
+.rail-section { width: 100%; margin-top: 2.5rem; }
+.rail-section h2 { font-size: 1.125rem; margin: 0 0 1rem; }
+.rail-end { margin-top: auto; padding-top: 2rem; }
+.rail-back, .rail-link {
+  font: 500 .875rem/1.4 var(--font-prose);
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  min-height: 44px;
   color: var(--fg-quiet);
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: none;
+}
+.rail-link {
+  width: 100%;
+  border-radius: var(--r-1);
+  padding: .6rem .75rem;
+  gap: .875rem;
+}
+.rail-link .name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rail-link .num { flex: none; white-space: nowrap; font-size: .75rem; color: var(--fg-quiet); }
+.rail-link svg:last-child { margin-left: auto; flex-shrink: 0; }
+.rail-back:hover, .rail-link:hover, .rail-link[aria-current] { color: var(--fg); }
+.rail-link:hover, .rail-link[aria-current] { background: var(--bg-raised); }
+.rail-link[aria-current] { font-weight: 600; }
+.rail-link[aria-current] .num { color: var(--wave-light); }
+.workspace-main { min-width: 0; padding: clamp(2rem, 4.5vh, 4rem) 5vw 5rem; }
+.workspace-title {
+  font-size: clamp(1.65rem, 2.3vw, 3rem);
+  line-height: 1.2;
+  margin: .5rem 0 1.5rem;
+}
+.workspace-main :is(section, h2, h3)[id] { scroll-margin-top: calc(var(--strip-h, 80px) + 2rem); }
+.signal-tabs {
+  display: flex;
+  align-items: center;
+  gap: 1.75rem;
+  border-bottom: 1px solid var(--rule);
+  margin: 1.2rem 0 2rem;
+}
+.signal-tabs button {
+  padding: 0;
+  min-height: 48px;
+  font-size: .875rem;
+  font-weight: 500;
+  color: var(--fg-quiet);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  cursor: pointer;
+}
+.signal-tabs button[aria-pressed='true'] { border-color: var(--signal); color: var(--fg); }
+.signal-tabs button:hover { color: var(--fg); }
+.slug { font-size: 1.125rem; font-weight: 600; letter-spacing: -.02em; }
+@media (max-width: 55rem) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .workspace-rail { position: static; height: auto; }
 }
 
 .num {

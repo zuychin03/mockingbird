@@ -134,6 +134,7 @@ def sidecar(report: dict, session: dict, turns: list[dict]) -> dict:
         "session_id": report.get("session_id") or session.get("session_id"),
         "label": report.get("label"),
         "field": info["field"],
+        "library": info["library"],
         "measured": info["measured"],
         "generated": info["generated"],
         "job_description": (session.get("plan_snapshot") or {}).get("job_description"),
@@ -164,13 +165,13 @@ def sidecar(report: dict, session: dict, turns: list[dict]) -> dict:
 
 STYLE = """
 :root {
-  --ink: #14161a; --quiet: #5b6068; --faint: #8a8f98; --ground: #fbfaf8;
-  --raised: #ffffff; --rule: #e2e0dc; --strong: #b9b6b0; --mark: #14161a;
+  --ink: #2b1821; --quiet: #715c64; --faint: #776268; --ground: #fffaf7;
+  --raised: #fffefd; --rule: #e2d3d4; --strong: #977780; --mark: #351923;
 }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
   :root {
-    --ink: #e9e7e3; --quiet: #a6a9ae; --faint: #7d818a; --ground: #14161a;
-    --raised: #1b1e23; --rule: #2c3037; --strong: #474c55; --mark: #e9e7e3;
+    --ink: #fff9f1; --quiet: #d7bec4; --faint: #bf9fa9; --ground: #21171d;
+    --raised: #38242d; --rule: #513740; --strong: #9f6e7d; --mark: #fff9f1;
   }
 }
 * { box-sizing: border-box; }

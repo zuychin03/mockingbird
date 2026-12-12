@@ -29,8 +29,6 @@ import { Voice } from './transport.js';
 
 /* 12.6: users release on a thinking pause, so releasing keeps recording briefly and says so. */
 const TAIL_MS = 700;
-const BARS = 14;
-const METER_MS = 50;
 const CAPTIONS_KEY = 'mockingbird.captions';
 const LIVE_KEY = 'mockingbird.live';
 const PAUSE_KEY = 'mockingbird.pause';
@@ -42,7 +40,6 @@ const PAUSE_DEFAULT = 2.5;
 export const voice = $state({
   phase: 'off',
   level: 0,
-  bars: new Array(BARS).fill(0),
   caption: '',
   captionsOn: true,
   device: '',
@@ -66,7 +63,6 @@ export const voice = $state({
 
 let link = null;
 let tailTimer = null;
-let lastMeter = 0;
 // Plain rather than state: they route events and nothing renders them.
 // A line was asked for and no answer has been started since, so live mode opens the mic
 // once it has been heard.
@@ -120,14 +116,10 @@ export function toggleCaptions() {
   }
 }
 
-function meter(rms) {
-  voice.level = rms;
-  const now = performance.now();
-  if (now - lastMeter < METER_MS) return;
-  lastMeter = now;
-  // A fixed scale, not an auto-ranging one: the meter has to be able to read *low*, because
-  // "listening, you are quiet" is the state it exists to distinguish from a dead microphone.
-  voice.bars = [...voice.bars.slice(1), Math.min(1, rms * 12)];
+export function speechLevel() {
+  if (voice.phase === 'speaking') return link?.playbackLevel() ?? 0;
+  if (voice.phase === 'listening' || voice.phase === 'tail') return voice.level;
+  return 0;
 }
 
 /* Must be called from a click: an AudioContext built without a user gesture starts suspended
@@ -136,7 +128,7 @@ export async function enable() {
   if (link) return true;
   voice.error = null;
   const v = new Voice({
-    level: meter,
+    level: rms => { voice.level = rms; },
     message: onMessage,
     spoken: () => {
       if (voice.phase === 'speaking') voice.phase = 'idle';
@@ -261,7 +253,7 @@ export function startTalking({ keepNotice = false } = {}) {
   clearTimeout(tailTimer);
   tailTimer = null;
   if (voice.phase === 'speaking') link.cut();
-  voice.bars = new Array(BARS).fill(0);
+  voice.level = 0;
   voice.recorded = null;
   voice.partial = '';
   if (!keepNotice) voice.notice = null;
@@ -293,6 +285,7 @@ export function hush() {
 }
 
 export function setThinking(on) {
+  if (on && !link) return;
   voice.thinkingSince = on ? Date.now() : 0;
   if (on) voice.phase = 'thinking';
   else if (voice.phase === 'thinking') voice.phase = 'idle';
@@ -305,8 +298,9 @@ export async function disable() {
   liveTurn = false;
   const v = link;
   link = null;
+  voice.thinkingSince = 0;
   voice.phase = 'off';
-  voice.bars = new Array(BARS).fill(0);
+  voice.level = 0;
   voice.caption = '';
   await v?.close();
 }

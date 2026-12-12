@@ -57,6 +57,10 @@ export class Voice {
 
     this.ctx = new AudioContext();
     await this.ctx.resume();
+    this.output = this.ctx.createAnalyser();
+    this.output.fftSize = 2048;
+    this.samples = new Float32Array(this.output.fftSize);
+    this.output.connect(this.ctx.destination);
     await this.ctx.audioWorklet.addModule('/worklets/mic-capture.js');
 
     this.node = new AudioWorkletNode(this.ctx, 'mic-capture');
@@ -176,10 +180,19 @@ export class Voice {
     }
     const src = this.ctx.createBufferSource();
     src.buffer = buf;
-    src.connect(this.ctx.destination);
+    src.connect(this.output);
     src.start(this.cursor);
     this.cursor += buf.duration;
     this.sources.push(src);
+  }
+
+  // Measure scheduled playback, since chunks often arrive well ahead of speech.
+  playbackLevel() {
+    if (!this.playing || !this.output) return 0;
+    this.output.getFloatTimeDomainData(this.samples);
+    let power = 0;
+    for (const sample of this.samples) power += sample * sample;
+    return Math.sqrt(power / this.samples.length);
   }
 
   armEnd() {
@@ -242,6 +255,8 @@ export class Voice {
     this.send({ t: 'bye' });
     this.stream?.getTracks().forEach((t) => t.stop());
     this.ws?.close();
+    this.output?.disconnect();
+    this.output = null;
     await this.ctx?.close();
     this.ctx = null;
   }

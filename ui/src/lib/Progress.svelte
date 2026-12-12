@@ -1,20 +1,9 @@
 <script>
-  /* The same criteria across every interview that has been read (12.9, stage 8).
-   *
-   * **There is no trend line and no arrow, and that is a decision rather than an omission.**
-   * The scores come from model extraction, so two readings of one interview need not agree,
-   * and by how much has never been measured here. Until that noise floor is known, "up 12%"
-   * would be a claim the pipeline cannot support -- and a false one is worse than none in a
-   * report whose whole argument is that the arithmetic is checkable.
-   *
-   * So the numbers are laid out with their denominators and the reader draws their own line.
-   * The rubric table already learned the other half of this: a rate without its denominator
-   * makes a criterion judged on four answers look exactly as settled as one judged on ten, so
-   * every cell shows both and the tint behind it never stands in for the figure.
-   */
+  import Hint from '$lib/Hint.svelte';
+
   let { progress } = $props();
 
-  const when = (iso) => (iso ? iso.slice(5, 10).replace('-', '/') : '--');
+  const when = (iso) => (iso ? iso.slice(5, 10).split('-').reverse().join('/') : '--');
   const title = (s) => (s ?? '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
   const shown = $derived(progress?.criteria ?? []);
@@ -26,32 +15,15 @@
   }
 </script>
 
-{#if progress}
-  <section class="progress">
-    <h2 class="slug">Across your interviews</h2>
-
-    {#if (progress.read ?? 0) < 2}
-      <p class="note">
-        {#if progress.read === 1}
-          One interview has been read so far{#if unread}, and {unread}
-            {unread === 1 ? 'other could be' : 'others could be'}{/if}. Reading a second is what
-          gives this something to compare.
-        {:else}
-          No interview has been read yet{#if unread}, though {unread} could be{/if}. Open one from
-          the list and this fills in.
-        {/if}
-        Reading an interview runs the scoring, which takes a minute, so it happens when you ask
-        for it rather than on its own.
-      </p>
-    {:else}
-      <p class="note">
-        Every criterion, in each of the {progress.read} interviews that have been read{#if unread},
-          out of {progress.read + unread} that could be{/if}. Both numbers are shown because a
-        criterion judged on four answers is not as settled as one judged on ten &mdash; and there
-        is deliberately no trend line: the scoring is a model reading, two readings of one
-        interview need not agree, and how far they drift has not been measured.
-      </p>
-
+<section class="progress">
+  <h2 class="workspace-title">Scores by criterion
+    <Hint label="How to read scores">
+      Each score shows answers that met the criterion out of all answers assessed. Model readings can vary between runs.
+    </Hint>
+  </h2>
+  {#if progress}
+    <p class="note">{progress.read} of {progress.read + unread} interviews scored</p>
+    {#if sessions.length}
       <div class="scroll">
         <table>
           <thead>
@@ -67,7 +39,7 @@
               <tr>
                 <th scope="row">
                   {title(c.name)}
-                  {#if c.description}<span class="desc">{c.description}</span>{/if}
+                  {#if c.description}<Hint label={title(c.name) + ' details'}>{c.description}</Hint>{/if}
                 </th>
                 {#each sessions as s, i (s.session_id)}
                   {@const p = cell(c, i)}
@@ -85,9 +57,13 @@
           </tbody>
         </table>
       </div>
+    {:else}
+      <p class="note">Open an interview to score it.</p>
     {/if}
-  </section>
-{/if}
+  {:else}
+    <p class="note">Scores unavailable.</p>
+  {/if}
+</section>
 
 <style>
   .progress {
@@ -105,14 +81,14 @@
     color: var(--fg-quiet);
   }
 
-  /* Wide content scrolls inside its own box: one column per interview read, and the page body
-   * must not start scrolling sideways because someone has sat twenty of them. */
+
   .scroll {
     overflow-x: auto;
   }
 
   table {
     border-collapse: collapse;
+    width: 100%;
     font-size: var(--step--1);
   }
 
@@ -124,11 +100,10 @@
     white-space: nowrap;
   }
 
+  thead th:not(:first-child) { text-align: right; }
   thead th {
     font-family: var(--font-structure);
-    font-size: var(--step--2);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    font-size: .875rem;
     color: var(--fg-faint);
     border-bottom-color: var(--rule-strong);
   }
@@ -138,13 +113,6 @@
     color: var(--fg);
     padding-right: var(--s-5);
     white-space: normal;
-  }
-
-  .desc {
-    display: block;
-    font-size: var(--step--2);
-    font-weight: 400;
-    color: var(--fg-faint);
   }
 
   .num {
@@ -173,7 +141,7 @@
   }
 
   .of {
-    color: var(--fg-faint);
+    color: var(--fg);
   }
 
   .absent {

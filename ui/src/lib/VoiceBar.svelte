@@ -1,20 +1,12 @@
 <script>
-  /* The voice control strip. One state indicator, one talk control, one captions toggle.
-   *
-   * 12.4: the indicator and the control are the same object, and the amplitude form is the
-   * highest-value affordance here because it is what tells you the microphone is alive while
-   * you are being quiet. It never appears alone -- every state carries a text label, which is
-   * also the aria-live target, because colour and motion both fail for the people who most
-   * need to know what the room is doing (12.8).
-   *
-   * "Type instead" is not in this component and that is deliberate: 12.6 makes it peer-level
-   * and always visible, so it stays in the composer below rather than becoming a fallback this
-   * bar can hide.
-   */
+  import ActionMenu from '$lib/ActionMenu.svelte';
+  import Dropdown from '$lib/Dropdown.svelte';
+  import SignalWave from '$lib/SignalWave.svelte';
   import Icon from '$lib/Icon.svelte';
   import {
     voice,
     LABELS,
+    speechLevel,
     PAUSES,
     enable,
     toggleTalking,
@@ -23,98 +15,48 @@
     setPause
   } from '$lib/audio/voice.svelte.js';
 
-  // Only the talk control waits on the API. Switching voice *on* during a routine fetch is
-  // harmless, and gating it on `busy` made the button silently swallow the first click while
-  // the session was still loading.
-  let { busy = false } = $props();
-
-  let still = $state(false);
-  let elapsed = $state(0);
+  let { busy = false, pending, transcript, keyboard } = $props();
   let asking = $state(false);
+  let elapsed = $state(0);
+  const talking = $derived(voice.phase === 'listening' || voice.phase === 'tail');
+
+  const active = $derived(talking || voice.phase === 'speaking');
 
   $effect(() => {
-    const q = matchMedia('(prefers-reduced-motion: reduce)');
-    const read = () => (still = q.matches);
-    read();
-    q.addEventListener('change', read);
-    return () => q.removeEventListener('change', read);
-  });
-
-  // 12.5: the thinking state always carries an elapsed indicator. Silence with no indicator is
-  // what makes people talk over the agent.
-  $effect(() => {
-    if (!voice.thinkingSince) return;
-    const tick = () => (elapsed = (Date.now() - voice.thinkingSince) / 1000);
+    if (!talking && !voice.thinkingSince) return;
+    const began = voice.thinkingSince || Date.now();
+    const tick = () => (elapsed = Math.floor((Date.now() - began) / 1000));
     tick();
-    const id = setInterval(tick, 200);
+    const id = setInterval(tick, 250);
     return () => clearInterval(id);
   });
 
   async function turnOn() {
     asking = true;
-    await enable();
-    asking = false;
+    try {
+      await enable();
+    } finally {
+      asking = false;
+    }
   }
-
-  const talking = $derived(voice.phase === 'listening' || voice.phase === 'tail');
-  const label = $derived(LABELS[voice.phase] ?? '');
 </script>
 
-<div class="voice" class:on={voice.phase !== 'off'} data-phase={voice.phase}>
-  {#if voice.phase === 'off'}
-    <div class="invite">
-      <p>
-        <b>Answer out loud.</b> The interviewer will speak its questions and your answer is
-        recorded on this machine. The recording is never uploaded, and switching this on asks the
-        browser for the microphone.
-      </p>
-      <button class="go" onclick={turnOn} disabled={asking}>
-        <Icon name="mic" size={14} />
-        {asking ? 'Asking the browser' : 'Turn on voice'}
-      </button>
-    </div>
-    {#if voice.error}
-      <!-- The likeliest failure of all -- a refused permission -- happens while the phase is
-           still `off`, so an error rendered only in the other branch can never be seen. -->
-      <p class="err" role="alert">{voice.error}</p>
+<div class="monitor" data-phase={voice.phase}>
+  <div class="art">
+    <SignalWave speaker={talking ? 'candidate' : 'interviewer'} sample={active ? speechLevel : undefined} />
+  </div>
+  <div class="status">
+    <span class:talking={active} aria-live="polite">{LABELS[voice.phase]}</span>
+    {#if talking || voice.thinkingSince}
+      <span class="num">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>
     {/if}
+  </div>
+  {#if voice.phase === 'off'}
+    <p class="privacy">Voice uses your microphone and saves recordings with your answers.</p>
   {:else}
-    <div class="strip">
-      <div class="meter" aria-hidden="true">
-        {#if still || voice.phase !== 'listening'}
-          <span class="chip" class:hot={voice.phase === 'listening'}></span>
-        {:else}
-          {#each voice.bars as b, i (i)}
-            <span class="bar" style="--h: {Math.max(0.06, b)}"></span>
-          {/each}
-        {/if}
-      </div>
-
-      <p class="state" aria-live="polite">
-        {label}{#if voice.phase === 'thinking'}<span class="num">{' '}{elapsed.toFixed(0)}s</span
-          >{/if}
-      </p>
-
-      {#if talking}
-        <span class="rec"><span class="lamp"></span>REC</span>
-      {/if}
-
-      <button
-        class="cc"
-        onclick={toggleCaptions}
-        aria-pressed={voice.captionsOn}
-        title="Captions for the interviewer's speech"
-      >
-        <Icon name="sound" size={14} />
-        <span class="cc-text">Captions {voice.captionsOn ? 'on' : 'off'}</span>
-      </button>
-    </div>
-
-    {#if voice.captionsOn && (voice.caption || voice.interrupted)}
+    {#if voice.captionsOn && (voice.interrupted || (voice.caption && voice.caption.trim() !== pending?.trim()))}
       <p class="caption" aria-live="polite">
         {#if voice.interrupted}
-          <!-- The separator is an explicit expression: leading whitespace inside an element is
-               trimmed, which ran the heard words straight into the struck-through ones. -->
           {voice.interrupted.heard}{' '}<span class="unsaid">{voice.interrupted.unheard}</span>
           <span class="marker">(interrupted)</span>
         {:else}
@@ -123,245 +65,140 @@
       </p>
     {/if}
 
-    {#if voice.partial}
-      <!-- Append-only: the server commits whole slices and never revises one, so read text
-           never reflows under the eye (12.4). It stays editable below -- 12.6 makes correcting
-           it a fairness requirement, not a convenience. -->
+    {#if voice.partial && (talking || voice.phase === 'reading')}
       <p class="heard" class:settling={voice.phase === 'reading'}>{voice.partial}</p>
     {/if}
 
     {#if voice.recorded && !voice.asrReady}
       <p class="recorded">
-        Recorded {voice.recorded.seconds.toFixed(1)}s, but not transcribed{voice.asrWhy
-          ? ' — ' + voice.asrWhy
-          : ''}. Write the answer below and it will be scored from what you write.
+        No transcript for this {voice.recorded.seconds.toFixed(1)} s recording{voice.asrWhy ? ' (' + voice.asrWhy + ')' : ''}. Type your answer for scoring.
       </p>
     {/if}
 
     {#if voice.notice}
       <p class="recorded" role="status">{voice.notice}</p>
     {/if}
+  {/if}
+  {#if voice.error}<p class="err" role="alert">{voice.error}</p>{/if}
+</div>
 
-    {#if voice.error}
-      <p class="err" role="alert">{voice.error}</p>
-    {/if}
-
-    <div class="controls">
-      <button class="talk" class:live={talking} onclick={toggleTalking} disabled={busy}>
-        <Icon name="mic" size={14} />
-        {talking ? (voice.live ? 'Finish answer' : 'Stop answering') : 'Tap to answer'}
+<div class="dock">
+  {@render transcript()}
+  <div class="controls">
+    {#if voice.phase === 'off'}
+      <button class="go" onclick={turnOn} disabled={asking || busy}>
+        <Icon name="mic" size={18} />
+        {asking ? 'Requesting access' : 'Turn on voice'}
       </button>
-
-      <!-- FR-26: tap-to-talk is the default and live is the opt-in, with the pause a setting
-           rather than a constant, because thinking pauses are personal (12.8). -->
-      <div class="turns" role="group" aria-label="How an answer ends">
-        <button class="mode" aria-pressed={!voice.live} onclick={() => setLive(false)}>Tap</button>
-        <button
-          class="mode"
-          aria-pressed={voice.live}
-          onclick={() => setLive(true)}
-          disabled={!voice.liveReady}
-          title={voice.liveReady ? 'Hands-free, like a conversation' : voice.liveWhy}
-        >
-          Live
-        </button>
-      </div>
-
-      {#if voice.live}
-        <label class="pause">
-          Sent after
-          <select value={voice.pause} onchange={(e) => setPause(Number(e.currentTarget.value))}>
-            {#each PAUSES as p (p)}
-              <option value={p}>{p} s quiet</option>
-            {/each}
-          </select>
-        </label>
-      {/if}
-
-      <span class="keyhint">
-        {#if voice.live}
-          <b>Space</b> finishes early · <b>Esc</b> stops the interviewer · or type below
-        {:else}
-          <b>Space</b> talks · <b>Esc</b> stops the interviewer · or type below
-        {/if}
-      </span>
-    </div>
-
-    {#if voice.live}
-      <!-- 12.6.2 makes correcting the transcript before scoring a fairness requirement; live
-           mode moves that to after the interview (FR-31), so the trade is stated where it is made. -->
-      <p class="live-note">
-        The microphone opens after each question, and your answer is sent as it was heard once
-        you have been quiet for {voice.pause} s. You can correct what was heard after the
-        interview, before it is scored; Tap mode lets you correct it before it is sent.
-      </p>
-    {:else if !voice.liveReady && voice.liveWhy}
-      <p class="live-note">Live mode is unavailable: {voice.liveWhy}.</p>
+    {:else}
+      <button class="go" onclick={toggleTalking} disabled={busy}>
+        {#if talking}<span class="stop"></span>{:else}<Icon name="mic" size={16} />{/if}
+        {talking ? 'Finish answer' : 'Tap to answer'}
+      </button>
+      <ActionMenu label="Voice settings">
+        {#snippet trigger()}<Icon name="sliders" size={20} />{/snippet}
+        {#snippet children()}
+          <div class="preferences">
+            <div class="turns" role="group" aria-label="How an answer ends">
+              <button class="mode" aria-pressed={!voice.live} onclick={() => setLive(false)}>Tap</button>
+              <button class="mode" aria-pressed={voice.live} onclick={() => setLive(true)}
+                disabled={!voice.liveReady} title={voice.liveReady ? 'Hands-free' : voice.liveWhy}>
+                Live
+              </button>
+            </div>
+            {#if voice.live}
+              <div class="pause">
+                <label id="pause-label" for="pause">Send after</label>
+                <Dropdown id="pause" compact value={voice.pause} onchange={setPause}
+                  options={PAUSES.map(value => ({ value, label: value + ' s quiet' }))} />
+              </div>
+            {/if}
+            <button class="cc" onclick={toggleCaptions} aria-pressed={voice.captionsOn}
+              title="Captions for the interviewer's speech">
+              <Icon name="sound" size={14} />
+              Captions {voice.captionsOn ? 'on' : 'off'}
+            </button>
+            <p class="keyhint"><b>Space</b> {voice.live ? 'finishes early' : 'to talk'} · <b>Esc</b> stops speech</p>
+            {#if !voice.liveReady && voice.liveWhy}<p class="keyhint">{voice.liveWhy}</p>{/if}
+          </div>
+        {/snippet}
+      </ActionMenu>
     {/if}
+  </div>
+  {@render keyboard()}
+  {#if voice.phase !== 'off' && voice.live}
+    <p class="live-note">Live · Sends after {voice.pause} s of silence</p>
   {/if}
 </div>
 
 <style>
-  .voice {
-    border: 1px solid var(--rule);
-    background: var(--bg-raised);
-    padding: var(--s-3) var(--s-4);
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-3);
+  .monitor {
+    grid-column: 2;
+    display: grid;
+    align-content: center;
+    gap: .75rem;
+    min-width: 0;
+    padding: 1rem 0;
+    overflow-wrap: anywhere;
   }
-
-  .invite {
-    display: flex;
+  .art {
+    height: clamp(10rem, 49vh, 36rem);
+    margin-right: -5vw;
+    mask-image: linear-gradient(to right, transparent, black 18%);
+  }
+  .status { display: flex; justify-content: center; gap: .875rem; font-size: .9375rem; }
+  .monitor[data-phase='speaking'] { --speaker-colour: var(--interviewer-rose-gold); }
+  .talking::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--speaker-colour, var(--signal)); margin-right: .6rem; }
+  .num, .privacy { color: var(--fg-quiet); }
+  .privacy { text-align: center; font-size: .8125rem; max-width: 48ch; justify-self: center; }
+  .monitor:has(.caption, .heard, .recorded, .err) .art { height: 30vh; }
+  .dock {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--s-4);
-    flex-wrap: wrap;
+    gap: .8rem;
+    padding: clamp(1rem, 3.1vh, 2rem) 0;
+    border-top: 1px solid var(--rule);
   }
-
-  .invite p {
-    margin: 0;
-    max-width: 46ch;
-    font-size: var(--step--1);
-    color: var(--fg-quiet);
-  }
-
-  .invite b {
-    color: var(--fg);
-  }
-
-  .strip {
-    display: flex;
-    align-items: center;
-    gap: var(--s-3);
-  }
-
-  /* The meter reads low on purpose: "listening, you are quiet" has to look different from a
-   * dead microphone, so the floor is a visible sliver rather than nothing. */
-  .meter {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    height: 22px;
-    width: 8.5rem;
-    flex: none;
-  }
-
-  .bar {
-    flex: 1;
-    height: calc(var(--h) * 100%);
-    min-height: 2px;
-    background: var(--signal);
-    opacity: 0.85;
-    transition: height 60ms linear;
-  }
-
-  .chip {
-    width: 0.6rem;
-    height: 0.6rem;
-    border-radius: 50%;
-    background: var(--rule-strong);
-  }
-
-  .chip.hot {
-    background: var(--signal);
-  }
-
-  .state {
-    margin: 0;
-    flex: 1;
-    font-family: var(--font-structure);
-    font-size: var(--step--1);
-    letter-spacing: 0.02em;
-    color: var(--fg);
-  }
-
-  .num {
-    font-family: var(--font-data);
-    color: var(--fg-quiet);
-  }
-
-  .rec {
+  .controls { display: flex; align-items: center; justify-content: center; gap: .75rem; flex-wrap: wrap; }
+  .preferences { display: grid; gap: 1rem; padding: .75rem; }
+  .preferences .mode { flex: 1; }
+  .preferences .cc { width: 100%; }
+  .controls :global(button[popovertarget]) { order: -1; min-height: 52px; min-width: 52px; }
+  .cc, .go {
     display: inline-flex;
     align-items: center;
-    gap: var(--s-2);
-    font-family: var(--font-data);
-    font-size: var(--step--2);
-    letter-spacing: 0.09em;
-    color: var(--signal);
-  }
-
-  .lamp {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--signal);
-    animation: pulse 1.6s var(--ease) infinite;
-  }
-
-  @keyframes pulse {
-    50% {
-      opacity: 0.35;
-    }
-  }
-
-  .cc,
-  .talk,
-  .go {
-    font: inherit;
-    font-family: var(--font-structure);
-    font-size: var(--step--1);
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-2);
+    justify-content: center;
+    gap: .65rem;
+    padding: .65rem .9rem;
+    min-height: 44px;
+    border-radius: var(--r-1);
+    font-size: .875rem;
+    font-weight: 500;
     border: 1px solid var(--rule-strong);
     background: transparent;
-    color: var(--fg);
-    padding: var(--s-2) var(--s-3);
     cursor: pointer;
   }
-
-  .cc[aria-pressed='true'] {
-    border-color: var(--signal);
-    color: var(--signal);
-  }
-
-  .go,
-  .talk.live {
+  .cc[aria-pressed='true'] { color: var(--signal); }
+  .cc:hover { border-color: var(--fg-quiet); }
+  .go {
+    padding: .75rem 1.5rem;
+    min-height: 52px;
     background: var(--signal-fill);
     border-color: var(--signal-fill);
     color: var(--signal-fill-ink);
+    font-weight: 600;
   }
-
-  .go:hover:not(:disabled),
-  .talk.live:hover {
-    background: var(--signal-fill-hover);
-    border-color: var(--signal-fill-hover);
-  }
-
-  .cc:hover,
-  .talk:hover:not(.live):not(:disabled) {
-    border-color: var(--fg-quiet);
-  }
-
-  .go:disabled,
-  .talk:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-
-  .controls {
-    display: flex;
-    align-items: center;
-    gap: var(--s-3);
-    flex-wrap: wrap;
-  }
-
+  .stop { width: .7rem; height: .7rem; border-radius: 2px; background: currentColor; }
+  .go:hover:not(:disabled) { background: var(--signal-fill-hover); }
+  .go:disabled { opacity: .55; cursor: default; }
   .turns {
     display: inline-flex;
   }
 
   .mode {
+    min-height: 44px;
     font: inherit;
     font-family: var(--font-structure);
     font-size: var(--step--1);
@@ -372,6 +209,8 @@
     cursor: pointer;
   }
 
+  .mode:first-child { border-radius: var(--r-1) 0 0 var(--r-1); }
+  .mode:last-child { border-radius: 0 var(--r-1) var(--r-1) 0; }
   .mode + .mode {
     border-left: none;
   }
@@ -397,6 +236,7 @@
   }
 
   .pause {
+    --dropdown-width: 8rem;
     display: inline-flex;
     align-items: center;
     gap: var(--s-2);
@@ -404,24 +244,16 @@
     color: var(--fg-quiet);
   }
 
-  .pause select {
-    font: inherit;
-    font-family: var(--font-data);
-    color: var(--fg);
-    background: var(--bg-raised);
-    border: 1px solid var(--rule-strong);
-    padding: var(--s-1) var(--s-2);
-  }
-
   .live-note {
-    margin: 0;
+    grid-column: 1 / -1;
+    margin: 0 auto;
     max-width: var(--measure);
-    font-size: var(--step--2);
+    font-size: .8125rem;
     color: var(--fg-quiet);
   }
 
   .keyhint {
-    font-size: var(--step--2);
+    font-size: .8125rem;
     color: var(--fg-faint);
   }
 
@@ -440,7 +272,6 @@
     padding-left: var(--s-3);
   }
 
-  /* Cut, not deleted (12.4). The remainder stays legible enough to read back. */
   .unsaid {
     text-decoration: line-through;
     opacity: 0.55;
@@ -453,8 +284,6 @@
     margin-left: var(--s-2);
   }
 
-  /* Subordinate to the transcript proper: this is what was heard, not yet what will be
-   * scored, and it sits above an editable box that can still change it. */
   .heard {
     margin: 0;
     font-size: var(--step--1);
@@ -478,22 +307,12 @@
   .err {
     color: var(--signal);
   }
-
-  @media (prefers-reduced-motion: reduce) {
-    .lamp {
-      animation: none;
-    }
-    .bar {
-      transition: none;
-    }
+  @media (max-width: 62rem) {
+    .dock { grid-template-columns: 1fr 1fr; }
+    .controls { grid-column: 1 / -1; grid-row: 1; }
   }
-
-  @media (max-width: 34rem) {
-    .meter {
-      width: 5rem;
-    }
-    .cc-text {
-      display: none;
-    }
+  @media (max-width: 48rem) {
+    .monitor { grid-column: 1; }
+    .art, .monitor:has(.caption, .heard, .recorded, .err) .art { height: 23vh; }
   }
 </style>

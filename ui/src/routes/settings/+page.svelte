@@ -1,7 +1,7 @@
 <script>
-  // What runs the interviewer (V1.1_PLAN P2). Plan 9.5's rules, in the order a person meets
-  // them: what is sent and to whom is said before anything can be sent; the key is written
-  // here and never shown again; nothing changes while an interview is running.
+  import Icon from '$lib/Icon.svelte';
+  import { live } from '$lib/live.svelte.js';
+  import Dropdown from '$lib/Dropdown.svelte';
   import Problem from '$lib/Problem.svelte';
   import { refused, unreachable } from '$lib/problem.js';
 
@@ -44,6 +44,7 @@
   function adopt(v) {
     if (!v) return;
     view = v;
+    live.mode = v.configured.mode;
     const s = v.settings;
     mode = s.mode;
     vendor = s.vendor ?? v.measured[0]?.vendor ?? v.vendors[0].name;
@@ -89,7 +90,7 @@
     const got = await call('/api/settings', { method: 'PUT', body: JSON.stringify(body) });
     if (got) {
       adopt(got);
-      saved = 'Saved. The next interview uses this.';
+      saved = 'Saved.';
     }
   }
 
@@ -115,6 +116,7 @@
   }
 
   // ---- voices (V1.1_PLAN P4)
+  let voiceTab = $state(false);
   let voices = $state(null);
   let playing = $state('');
   let voiceTimer;
@@ -172,265 +174,201 @@
   });
 </script>
 
-<main>
-  <span class="sheet-id num" aria-hidden="true">SETTINGS MB-04</span>
-  <div class="lede">
-    <div>
-      <h1>Settings</h1>
-      <p>
-        What reads your answers and asks the follow-ups. A change takes effect on the next
-        interview; one in progress keeps what it started with.
-      </p>
+<main class="workspace">
+  <aside class="workspace-rail" data-surface="plum">
+    <h1>Settings</h1>
+    <p class="rail-meta">Changes apply to your next interview.</p>
+    <div class="rail-section">
+      <button class="rail-link" aria-current={!voiceTab ? 'page' : undefined} onclick={() => { voiceTab = false; window.scrollTo(0, 0); }}>
+        Interviewer <Icon name="next" size={13} />
+      </button>
+      {#if voices}
+        <button class="rail-link" aria-current={voiceTab ? 'page' : undefined} onclick={() => { voiceTab = true; window.scrollTo(0, 0); }}>
+          Voice <Icon name="next" size={13} />
+        </button>
+      {/if}
     </div>
-    <div class="archive-note">
-      {#if view}
-        <span class="num">
-          {view.configured.mode === 'cloud' ? `CLOUD / ${view.configured.label.toUpperCase()}` : 'LOCAL / PRIVATE'}
-        </span>
-        <p>
-          {#if view.configured.mode === 'cloud'}
-            The text of each interview goes to <b>{view.configured.host}</b> to be read.
-            Recordings stay on this computer.
-          {:else}
-            Everything runs on this computer, and nothing you say leaves it.
-          {/if}
+    {#if view}
+      <div class="rail-end">
+        <h2>{view.configured.mode === 'cloud' ? view.configured.label : 'Local mode'}</h2>
+        <p class="rail-meta">{view.configured.mode === 'cloud'
+          ? `Interview text goes to ${view.configured.host}. Recordings stay here.`
+          : 'Answers and recordings stay on this computer.'}</p>
+      </div>
+    {/if}
+  </aside>
+  <div class="workspace-main">
+    <Problem {problem} onretry={load} />
+
+    {#if view}
+      {#if locked}
+        <p class="locked">
+          Finish or leave your <a href="/session">interview</a> to change settings.
         </p>
       {/if}
-    </div>
-  </div>
 
-  <Problem {problem} onretry={load} />
+      {#if !voiceTab || !voices}
+      <section aria-labelledby="interviewer">
+        <h2 class="workspace-title" id="interviewer">Interviewer</h2>
 
-  {#if view}
-    {#if locked}
-      <p class="locked">
-        An interview is in progress. Settings can change once it has finished, or once you
-        leave it from the <a href="/session">Interview</a> page.
-      </p>
-    {/if}
+        <fieldset class="choice" disabled={locked}>
+          <legend class="sr">Where the interviewer runs</legend>
+          <label class:on={mode === 'local'}>
+            <input type="radio" name="mode" value="local" bind:group={mode} />
+            <span>
+              <strong>On this computer</strong>
+              <small>Qwen3-4B · NVIDIA GPU · Private</small>
+            </span>
+          </label>
+          <label class:on={mode === 'cloud'}>
+            <input type="radio" name="mode" value="cloud" bind:group={mode} />
+            <span>
+              <strong>In the cloud</strong>
+              <small>Connect a provider with your API key.</small>
+            </span>
+          </label>
+        </fieldset>
 
-    <section aria-labelledby="interviewer">
-      <h2 id="interviewer">Interviewer</h2>
+        {#if mode === 'cloud'}
+          <div class="cloud">
+            <div class="field">
+              <label id="vendor-label" for="vendor">Provider</label>
+              <Dropdown id="vendor" value={vendor} disabled={locked} onchange={pickVendor}
+                options={view.vendors.map(v => ({ value: v.name, label: v.label }))} />
+            </div>
 
-      <fieldset class="choice" disabled={locked}>
-        <legend class="sr">Where the interviewer runs</legend>
-        <label class:on={mode === 'local'}>
-          <input type="radio" name="mode" value="local" bind:group={mode} />
-          <span>
-            <strong>On this computer</strong>
-            <small>Qwen3-4B on your NVIDIA GPU. Private, free, and the setup Mockingbird was
-              measured on.</small>
-          </span>
-        </label>
-        <label class:on={mode === 'cloud'}>
-          <input type="radio" name="mode" value="cloud" bind:group={mode} />
-          <span>
-            <strong>In the cloud</strong>
-            <small>For a computer without a capable GPU. Uses your own API key with a
-              provider you choose.</small>
-          </span>
-        </label>
-      </fieldset>
-
-      {#if mode === 'cloud'}
-        <div class="cloud">
-          <div class="field">
-            <label for="vendor">Provider</label>
-            <select id="vendor" value={vendor} disabled={locked}
-              onchange={(e) => pickVendor(e.currentTarget.value)}>
-              {#each view.vendors as v (v.name)}
-                <option value={v.name}>{v.label}</option>
+            <fieldset class="models" disabled={locked}>
+              <legend>Model</legend>
+              {#each listed as m (m.model)}
+                <label class:on={!useOther && model === m.model}>
+                  <input type="radio" name="model" checked={!useOther && model === m.model}
+                    onchange={() => { useOther = false; model = m.model; }} />
+                  <span>
+                    <strong>{m.label ?? m.model}</strong>
+                    <small>{gateLine(m.gate)}</small>
+                    {#if m.free_tier}
+                      <small>Free tier · {m.free_tier.requests_per_day.toLocaleString()} requests/day · {m.free_tier.tokens_per_minute.toLocaleString()} tokens/min</small>
+                    {/if}
+                  </span>
+                </label>
               {/each}
-            </select>
-          </div>
-
-          <fieldset class="models" disabled={locked}>
-            <legend>Model</legend>
-            {#each listed as m (m.model)}
-              <label class:on={!useOther && model === m.model}>
-                <input type="radio" name="model" checked={!useOther && model === m.model}
-                  onchange={() => { useOther = false; model = m.model; }} />
+              <label class:on={useOther}>
+                <input type="radio" name="model" checked={useOther}
+                  onchange={() => (useOther = true)} />
                 <span>
-                  <strong>{m.label ?? m.model}</strong>
-                  <small>{gateLine(m.gate)}</small>
-                  {#if m.free_tier}
-                    <small>Free tier: {m.free_tier.requests_per_day.toLocaleString()} requests a
-                      day and {m.free_tier.tokens_per_minute.toLocaleString()} tokens a minute,
-                      which a normal interview stays within.</small>
-                  {/if}
+                  <strong>Another model</strong>
+                  <small>Untested models may ask different follow-ups or score differently.</small>
                 </span>
               </label>
-            {/each}
-            <label class:on={useOther}>
-              <input type="radio" name="model" checked={useOther}
-                onchange={() => (useOther = true)} />
-              <span>
-                <strong>Another model</strong>
-                <small>Unmeasured. Mockingbird's interviewer rules were tested on the models above,
-                  so another one may probe, move on and score differently.</small>
-              </span>
-            </label>
-            {#if useOther}
-              <input class="mono" bind:value={other} placeholder="model id, as the provider names it"
-                spellcheck="false" aria-label="Model id" />
-            {/if}
-          </fieldset>
+              {#if useOther}
+                <input class="mono" bind:value={other} placeholder="model id, as the provider names it"
+                  spellcheck="false" aria-label="Model id" />
+              {/if}
+            </fieldset>
 
-          <div class="field">
-            <span class="label">API key for {view.vendors.find((v) => v.name === vendor)?.label}</span>
-            <p class="key-state">
-              {#if view.key.set}
-                Set, ending in <span class="num">{view.key.last4 ?? '····'}</span>{#if view.key.source === 'environment'}, from the
-                  MOCKINGBIRD_API_KEY environment variable{/if}. It is encrypted to your Windows
-                login and never shown again.
-              {:else}
-                Not set.
+            <div class="field">
+              <span class="label">API key for {view.vendors.find((v) => v.name === vendor)?.label}</span>
+              <p class="key-state">
+                {#if view.key.set}
+                  Ending in <span class="num">{view.key.last4 ?? '····'}</span> · {view.key.source === 'environment' ? 'Environment variable' : 'Encrypted for this Windows login'}
+                {:else}
+                  Not set.
+                {/if}
+              </p>
+              <div class="row">
+                <input type="password" bind:value={keyInput} autocomplete="off" spellcheck="false"
+                  placeholder={view.key.set ? 'Replace the key' : 'Paste the key'}
+                  aria-label="API key" disabled={locked} />
+                <button disabled={locked || busy || !keyInput.trim()} onclick={saveKey}>Save key</button>
+                {#if view.key.set && view.key.source === 'stored'}
+                  <button class="ghost" disabled={locked || busy} onclick={removeKey}>Remove</button>
+                {/if}
+              </div>
+            </div>
+
+            <div class="ack" class:current={acknowledged}>
+              {#if view.settings.ack_version > 0 && !view.ack.current}
+                <p class="changed">What cloud mode sends has changed since you last confirmed it.</p>
               {/if}
-            </p>
-            <div class="row">
-              <input type="password" bind:value={keyInput} autocomplete="off" spellcheck="false"
-                placeholder={view.key.set ? 'Replace the key' : 'Paste the key'}
-                aria-label="API key" disabled={locked} />
-              <button disabled={locked || busy || !keyInput.trim()} onclick={saveKey}>Save key</button>
-              {#if view.key.set && view.key.source === 'stored'}
-                <button class="ghost" disabled={locked || busy} onclick={removeKey}>Remove</button>
-              {/if}
+              <p>{view.ack.text}</p>
+              <p class="dest">Sent to <code class="where">{host}</code></p>
+              <label>
+                <input type="checkbox" bind:checked={acknowledged} disabled={locked} />
+                I understand what cloud mode sends.
+              </label>
             </div>
           </div>
+        {/if}
 
-          <div class="ack" class:current={acknowledged}>
-            <p>{view.ack.text}</p>
-            <p class="dest">Sent to: <code class="where">{host}</code></p>
-            <label>
-              <input type="checkbox" bind:checked={acknowledged} disabled={locked} />
-              I understand what cloud mode sends.
-            </label>
-          </div>
+        <div class="actions">
+          <button class="go" disabled={locked || busy || !dirty || (mode === 'cloud' && !chosenModel)}
+            onclick={save}>Save</button>
+          <button disabled={busy || dirty} onclick={test}>Test connection</button>
+          {#if saved}<span class="saved">{saved}</span>{/if}
+          {#if tested}
+            <span class="saved">
+              {tested.provider.mode === 'cloud'
+                ? `${tested.provider.label} answered in ${Math.round(tested.wall_ms)} ms.`
+                : 'The model on this computer is running.'}
+            </span>
+          {/if}
         </div>
+      </section>
       {/if}
-
-      <div class="actions">
-        <button class="go" disabled={locked || busy || !dirty || (mode === 'cloud' && !chosenModel)}
-          onclick={save}>Save</button>
-        <button disabled={busy || dirty} onclick={test}>Test the connection</button>
-        {#if saved}<span class="saved">{saved}</span>{/if}
-        {#if tested}
-          <span class="saved">
-            {tested.provider.mode === 'cloud'
-              ? `${tested.provider.label} answered in ${Math.round(tested.wall_ms)} ms.`
-              : 'The model on this computer is running.'}
-          </span>
-        {/if}
-      </div>
-    </section>
-  {/if}
-
-  {#if voices}
-    <section aria-labelledby="voice" class="voice-section">
-      <h2 id="voice">Voice</h2>
-      <p class="lead">
-        The voice that asks the questions. Takes effect on the next interview.
-        {#if voices.speaking}
-          {voiceName(voices.speaking)} is speaking{voices.fallback ? `, because ${voices.fallback}` : ''}.
-        {:else}
-          No voice can speak here yet, so questions are shown rather than spoken{voices.fallback ? `: ${voices.fallback}` : ''}.
-        {/if}
-      </p>
-      <fieldset class="models voices" disabled={locked}>
-        <legend class="sr">The interviewer's voice</legend>
-        {#each voices.voices as v (v.id)}
-          {@const dl = voices.download?.id === v.id ? voices.download : null}
-          <div class="voice-row" class:on={chosenVoice === v.id} class:off={!v.usable}>
-            <label>
-              <input type="radio" name="voice" checked={chosenVoice === v.id}
-                disabled={locked || !v.usable || !v.installed} onchange={() => chooseVoice(v.id)} />
-              <span>
-                <strong>{v.label}</strong>
-                <small>
-                  {v.engine === 'lfm3' ? 'LFM3-Audio' : 'Piper'}, {v.gender}.
-                  {#if v.noncommercial}<span class="nc">Non-commercial use only.</span>{/if}
-                  {v.licence}.
-                </small>
-                {#if v.why_not}<small class="why">Unavailable: {v.why_not}.</small>{/if}
-              </span>
-            </label>
-            <div class="voice-actions">
-              {#if v.installed}
-                <button class="ghost" disabled={!v.usable || playing === v.id} onclick={() => preview(v.id)}>
-                  {playing === v.id ? 'Playing' : 'Preview'}
-                </button>
-              {:else if dl && dl.state === 'downloading'}
-                <span class="num dl">{Math.round((100 * dl.got) / (dl.size || 1))}%</span>
-              {:else if voices.managed}
-                <button disabled={locked || !!(voices.download?.state === 'downloading')}
-                  onclick={() => downloadVoice(v.id)}>Download {Math.round((v.size || 0) / 1e6)} MB</button>
-              {:else}
-                <code class="where">python -m app.download --voice {v.id.split(':')[1]}</code>
-              {/if}
-              {#if dl?.state === 'failed'}<small class="why">{dl.error}</small>{/if}
+    {/if}
+    {#if voices && voiceTab}
+      <section aria-labelledby="voice">
+        <h2 class="workspace-title" id="voice">Voice</h2>
+        <p class="lead">
+          {#if voices.speaking}
+            Current voice · {voiceName(voices.speaking)}{voices.fallback ? ` (${voices.fallback})` : ''}
+          {:else}
+            Text only{voices.fallback ? ` · ${voices.fallback}` : ''}
+          {/if}
+        </p>
+        <fieldset class="models voices" disabled={locked}>
+          <legend class="sr">The interviewer's voice</legend>
+          {#each voices.voices as v (v.id)}
+            {@const dl = voices.download?.id === v.id ? voices.download : null}
+            <div class="voice-row" class:on={chosenVoice === v.id} class:off={!v.usable}>
+              <label>
+                <input type="radio" name="voice" checked={chosenVoice === v.id}
+                  disabled={locked || !v.usable || !v.installed} onchange={() => chooseVoice(v.id)} />
+                <span>
+                  <strong>{v.label}</strong>
+                  <small>
+                    {v.engine === 'lfm3' ? 'LFM3-Audio' : 'Piper'}, {v.gender}.
+                    {#if v.noncommercial}<span class="nc">Non-commercial use only.</span>{/if}
+                    {v.licence}.
+                  </small>
+                  {#if v.why_not}<small class="why">Unavailable: {v.why_not}.</small>{/if}
+                </span>
+              </label>
+              <div class="voice-actions">
+                {#if v.installed}
+                  <button class="ghost" disabled={!v.usable || playing === v.id} onclick={() => preview(v.id)}>
+                    {playing === v.id ? 'Playing' : 'Preview'}
+                  </button>
+                {:else if dl && dl.state === 'downloading'}
+                  <span class="num dl">{Math.round((100 * dl.got) / (dl.size || 1))}%</span>
+                {:else if voices.managed}
+                  <button disabled={locked || !!(voices.download?.state === 'downloading')}
+                    onclick={() => downloadVoice(v.id)}>Download {Math.round((v.size || 0) / 1e6)} MB</button>
+                {:else}
+                  <code class="where">python -m app.download --voice {v.id.split(':')[1]}</code>
+                {/if}
+                {#if dl?.state === 'failed'}<small class="why">{dl.error}</small>{/if}
+              </div>
             </div>
-          </div>
-        {/each}
-      </fieldset>
-    </section>
-  {/if}
+          {/each}
+        </fieldset>
+      </section>
+    {/if}
+  </div>
 </main>
 
 <style>
-  main {
-    position: relative;
-    max-width: calc(var(--page) - 4rem);
-    margin: var(--s-7) auto var(--s-8);
-    padding: var(--s-7) var(--s-5) var(--s-8);
-    background: color-mix(in srgb, var(--bg-raised) 97%, transparent);
-    border: 1px solid var(--rule-strong);
-    box-shadow: var(--shadow);
-  }
-  .sheet-id {
-    position: absolute;
-    top: var(--s-3);
-    right: var(--s-4);
-    color: var(--fg-faint);
-    font-size: 0.6rem;
-    letter-spacing: 0.08em;
-  }
-  .lede {
-    display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(15rem, 0.7fr);
-    gap: var(--s-7);
-    align-items: end;
-    padding: var(--s-5) 0 var(--s-6);
-    margin-bottom: var(--s-6);
-    border-bottom: 2px solid var(--fg);
-  }
-  .lede h1 {
-    font-size: var(--step-4);
-  }
-  .lede p {
-    color: var(--fg-quiet);
-    margin-top: var(--s-3);
-    max-width: var(--measure);
-  }
-  .archive-note {
-    padding-top: var(--s-3);
-    border-top: 1px solid var(--rule-strong);
-  }
-  .archive-note span {
-    display: block;
-    color: var(--fg-quiet);
-    font-size: var(--step--2);
-    letter-spacing: 0.08em;
-    margin-bottom: var(--s-2);
-  }
-  .archive-note p {
-    font-size: var(--step--1);
-    color: var(--fg-quiet);
-  }
-
-  section h2 {
-    font-size: var(--step-2);
-    margin-bottom: var(--s-4);
-  }
+  .rail-end h2 { margin-bottom: .75rem; font-size: 1.125rem; }
   .locked {
     color: var(--pending);
     margin-bottom: var(--s-4);
@@ -455,7 +393,6 @@
   .models {
     display: grid;
     gap: var(--s-2);
-    max-width: 44rem;
   }
   .choice label,
   .models label {
@@ -470,13 +407,14 @@
   }
   .choice label.on,
   .models label.on {
-    border-color: var(--fg-quiet);
+    border-color: var(--signal);
     background: var(--bg-sunk);
   }
   label strong {
     display: block;
     font-family: var(--font-structure);
     font-weight: 600;
+    font-size: 1.0625rem;
   }
   label small {
     display: block;
@@ -540,13 +478,6 @@
     font-size: var(--step--1);
     margin-bottom: var(--s-2);
   }
-  select {
-    background: var(--bg-raised);
-    border: 1px solid var(--rule-strong);
-    border-radius: var(--r-1);
-    padding: 10px 12px;
-    min-height: 44px;
-  }
   .mono {
     font-family: var(--font-data);
     font-size: var(--step--1);
@@ -581,6 +512,12 @@
   .ack p {
     max-width: var(--measure);
   }
+  .ack .changed {
+    margin-bottom: var(--s-2);
+    color: var(--signal);
+    font-family: var(--font-structure);
+    font-weight: 600;
+  }
   .ack .dest {
     margin-top: var(--s-2);
     color: var(--fg-quiet);
@@ -608,7 +545,7 @@
     flex-wrap: wrap;
     margin-top: var(--s-6);
   }
-  button {
+  :where(.workspace-main) button {
     font-family: var(--font-structure);
     font-size: var(--step--1);
     font-weight: 500;
@@ -643,11 +580,6 @@
     font-size: var(--step--1);
   }
 
-  .voice-section {
-    margin-top: var(--s-7);
-    padding-top: var(--s-5);
-    border-top: 1px solid var(--rule-strong);
-  }
   .lead {
     color: var(--fg-quiet);
     max-width: var(--measure);
@@ -663,7 +595,7 @@
     padding-right: var(--s-3);
   }
   .voice-row.on {
-    border-color: var(--fg-quiet);
+    border-color: var(--signal);
     background: var(--bg-sunk);
   }
   .voice-row.off {
@@ -693,16 +625,6 @@
   }
 
   @media (max-width: 40rem) {
-    main {
-      margin: 0;
-      padding: var(--s-6) var(--s-4) var(--s-7);
-      border-width: 0;
-      box-shadow: none;
-    }
-    .lede {
-      grid-template-columns: 1fr;
-      gap: var(--s-4);
-    }
     .cloud {
       padding-left: var(--s-3);
     }

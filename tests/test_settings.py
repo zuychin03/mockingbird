@@ -104,6 +104,20 @@ def test_cloud_from_settings_waits_for_the_acknowledgement_then_the_key(monkeypa
     assert isinstance(c, CloudClient) and c.profile.measured and c.profile.reasoning == "none"
 
 
+def test_a_cloud_user_from_1_2_confirms_again_now_that_role_notes_are_sent(monkeypatch):
+    # D17: a 1.2 settings file holds the first wording's version, which still loads and saves.
+    settings.PATH.write_text(json.dumps({"version": 1, "mode": "cloud", "vendor": "groq",
+                                         "model": "qwen/qwen3.8-27b", "ack_version": 1,
+                                         "setup_done": True}))
+    monkeypatch.setenv("MOCKINGBIRD_API_KEY", KEY)
+    assert "role notes" in settings.ACK_TEXT and not settings.acknowledged()
+    with pytest.raises(provider.SetupRequired, match="acknowledged"):
+        provider.current()
+    assert settings.save({"hearing": False})["ack_version"] == 1
+    settings.save({"ack_version": settings.ACK_VERSION})
+    assert isinstance(provider.current(), CloudClient)
+
+
 def test_a_session_keeps_the_provider_it_started_on(monkeypatch):
     monkeypatch.setenv("MOCKINGBIRD_API_KEY", KEY)
     assert isinstance(provider.for_session(None), provider.LlamaServer)

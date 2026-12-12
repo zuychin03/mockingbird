@@ -74,10 +74,7 @@
   <section class="playback">
     <h3>Hear it back</h3>
     <p class="note">
-      Your own answers, as recorded on this machine. The marks are where you stopped for longer
-      than {0.2} seconds &mdash; <span class="key mid"></span> inside a clause, which reads as
-      hunting for the word, and <span class="key edge"></span> between clauses, which reads as
-      ordinary. Click one to hear it.
+      Pauses over 0.2 s · <span class="key mid"></span> Within a clause · <span class="key edge"></span> Between clauses
     </p>
 
     <!-- svelte-ignore a11y_media_has_caption -->
@@ -328,8 +325,6 @@
   .of {
     align-self: center;
     font-size: var(--step--2);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
     color: var(--fg-faint);
   }
 
@@ -348,8 +343,6 @@
 
   dt {
     font-size: var(--step--2);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
     color: var(--fg-faint);
   }
 

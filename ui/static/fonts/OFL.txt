@@ -1,5 +1,8 @@
-The three typefaces in this directory are each licensed under the SIL Open Font
+The four typefaces in this directory are each licensed under the SIL Open Font
 License, Version 1.1. Their copyright notices, then the licence:
+
+Space Grotesk (space-grotesk.woff2):
+Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)
 
 Archivo (archivo.woff2):
 Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)

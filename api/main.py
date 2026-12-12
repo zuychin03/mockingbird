@@ -23,6 +23,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -37,13 +38,16 @@ from app import compare as compare_mod  # noqa: E402
 from app import corrections as corrections_mod  # noqa: E402
 from app import examples as examples_mod  # noqa: E402
 from app import (contract, detour as detour_mod, embed, fields, hardware,  # noqa: E402
-                 export as export_mod, observe, planner, provenance,
+                 export as export_mod, library, observe, planner, provenance,
                  provider as prov, report as report_mod, resume, review,
                  score as score_mod, secret, session as sess, settings as settings_mod,
                  speech, transcript as transcript_mod)
 
 BANK = ROOT / "config" / "question_bank.json"
 DRAFT = ROOT / "data" / "plan_draft.json"
+# The current plan: what the plan page saves and the session page starts from (V1.3 D12).
+CURRENT_PATH = "data/interview_reviewed.json"
+CURRENT = ROOT / CURRENT_PATH
 LIVE = ROOT / "data" / "live_session.json"
 SESSIONS = ROOT / "data" / "sessions"
 UI = ROOT / "ui" / "build"
@@ -138,8 +142,12 @@ def _state(d: review.Draft) -> dict:
         "fields": _fields(),
         "detected": d.detected,
         "job_description": d.plan.get("job_description"),
+        "role_notes": d.plan.get("role_notes"),
+        # {id, name} while the draft came from a library plan (V1.3 D12).
+        "library": d.plan.get("library"),
         "generated": [{"n": n, "phase": r["phase"], "text": r["text"], "duty": r["duty"],
-                       "competency": r["competency"], "kept": bool(r.get("kept"))}
+                       "competency": r["competency"], "kept": bool(r.get("kept")),
+                       "frozen": bool(r.get("frozen"))}
                       for n, r in enumerate(rows)],
         "editable": list(editable),
         "gaps": list(d.gaps),
@@ -254,7 +262,7 @@ async def replace_generated(n: int) -> dict:
     """Another question for slot `n`'s duty, through the same checks; the slot keeps its own
     when the new one fails."""
     d = _draft()
-    row = _guard(review.slot_row, d, n)
+    row = _guard(review.replaceable_row, d, n)
     p = _guard(prov.current)
     g = await _guard_async(planner.regenerate, p, d.bank, d.plan, row,
                            similarity=embed.similarity)
@@ -310,6 +318,16 @@ def approve(question_id: str) -> dict:
     return _state(_guard(review.approve, _draft(), question_id))
 
 
+@app.get("/api/bank")
+def bank_round(phase: str) -> dict:
+    """The bank questions a round of the draft could hold, for "Add from the bank"."""
+    d = _draft()
+    rows = _guard(review.bank_for_round, d, phase)
+    used = sorted({c for r in rows for c in r["competencies"]})
+    return {"phase": phase, "questions": rows, "levels": list(bank_mod.LEVELS),
+            "competencies": {c: d.bank.competencies[c] for c in used}}
+
+
 @app.post("/api/plan/{phase_id}/from-bank")
 def add_from_bank(phase_id: str, question_id: str = Body(..., embed=True)) -> dict:
     return _state(_guard(review.add_from_bank, _draft(), phase_id, question_id))
@@ -324,6 +342,122 @@ def save(path: str = Body(..., embed=True)) -> dict:
     wrote_bank = any(q.generated and q.askable for q in d.bank.questions)
     _guard(review.save, d, target, bank_mod.LOCAL if wrote_bank else None)
     return {"saved": str(target.relative_to(ROOT)), "bank_updated": wrote_bank}
+
+
+# --- the plan library (V1.3 P4) ----------------------------------------------------------------
+
+def _unsaved(d: review.Draft) -> bool:
+    """D12: the draft holds edits that neither the current plan nor its library plan keeps."""
+    plan = review.reviewed_plan(d)
+    try:
+        if json.loads(CURRENT.read_text(encoding="utf-8")) == plan:
+            return False
+    except (OSError, ValueError):
+        pass
+    link = (d.plan.get("library") or {}).get("id")
+    return not (link and library.holds(link, plan))
+
+
+def _plans(**extra) -> dict:
+    """The library, and what opening one of its plans would replace on the plan page."""
+    draft = None
+    if DRAFT.exists():
+        try:
+            d = review.read_draft(DRAFT, _bank)
+            draft = {"label": d.plan.get("label"), "library": d.plan.get("library"),
+                     "unsaved": _unsaved(d)}
+        except (OSError, ValueError, KeyError):
+            draft = None
+    return {"plans": library.entries(), "draft": draft, **extra}
+
+
+def _linked(record: dict) -> dict:
+    """A library plan as it opens or starts: its own plan, linked back to it."""
+    plan = json.loads(json.dumps(record["plan"]))
+    plan["library"] = {"id": record["library"]["id"], "name": record["library"]["name"]}
+    return plan
+
+
+def _relink(plan_id: str, link: dict | None) -> None:
+    """Keep the draft's "From the library" line true after a rename or a delete."""
+    if not DRAFT.exists():
+        return
+    d = review.read_draft(DRAFT, _bank)
+    if (d.plan.get("library") or {}).get("id") == plan_id:
+        review.write_draft(review.linked(d, link), DRAFT)
+
+
+@app.get("/api/library")
+def library_list() -> dict:
+    return _plans()
+
+
+@app.post("/api/library")
+def library_save(name: str = Body(..., embed=True), mode: str = Body("new", embed=True)) -> dict:
+    """Save the draft as a new library plan, or over the one it was opened from (D12)."""
+    d = _draft()
+    if mode not in ("new", "update"):
+        raise HTTPException(400, "mode is new or update")
+    plan_id = None
+    if mode == "update":
+        plan_id = (d.plan.get("library") or {}).get("id")
+        if not plan_id:
+            raise HTTPException(400, "this plan did not come from the library: save it as a "
+                                     "new one")
+    record = _guard(library.save, review.reviewed_plan(d), name, plan_id)
+    return _state(review.linked(d, record["library"]))
+
+
+@app.post("/api/library/import")
+async def library_import(request: Request) -> dict:
+    """An exported plan file as the raw body (D16: no multipart package)."""
+    record = _guard(library.import_plan, await request.body())
+    return _plans(id=record["library"]["id"])
+
+
+@app.post("/api/library/{plan_id}/open")
+def library_open(plan_id: str) -> dict:
+    """The library plan replaces the draft; the page asks first when that loses edits (D12)."""
+    plan = _linked(_guard(library.get, plan_id))
+    return _state(review.Draft(plan=plan, bank=_bank(plan.get("field", fields.SOFTWARE))))
+
+
+@app.post("/api/library/{plan_id}/use")
+def library_use(plan_id: str) -> dict:
+    """The library plan becomes the current plan, for the session page to start (D12). It is
+    marked used when an interview starts from it."""
+    plan = _guard(sess.check_plan, _linked(_guard(library.get, plan_id)))
+    sess.write_atomic(CURRENT, json.dumps(plan, indent=2, ensure_ascii=False) + "\n")
+    return {"plan_path": CURRENT_PATH}
+
+
+@app.put("/api/library/{plan_id}")
+def library_rename(plan_id: str, name: str = Body(..., embed=True)) -> dict:
+    record = _guard(library.rename, plan_id, name)
+    _relink(plan_id, record["library"])
+    return _plans()
+
+
+@app.post("/api/library/{plan_id}/duplicate")
+def library_duplicate(plan_id: str) -> dict:
+    return _plans(id=_guard(library.duplicate, plan_id)["library"]["id"])
+
+
+@app.delete("/api/library/{plan_id}")
+def library_delete(plan_id: str) -> dict:
+    _guard(library.delete, plan_id)
+    _relink(plan_id, None)
+    return _plans()
+
+
+@app.get("/api/library/{plan_id}/export")
+def library_export(plan_id: str, description: bool = True, notes: bool = True) -> Response:
+    name, text = _guard(library.export, plan_id, description, notes)
+    plain = name.encode("ascii", "replace").decode("ascii").replace("?", "-")
+    return Response(
+        content=text, media_type="application/json",
+        headers={"content-disposition": "attachment; filename=\"%s\"; filename*=UTF-8''%s"
+                 % (plain, quote(name))})
 
 
 def _extractor(p):
@@ -507,6 +641,12 @@ async def session_start(plan_path: str = Body(..., embed=True)) -> dict:
         snap["voice"] = None
     async with _LIVE_LOCK:
         state = sess.new_session(plan, snap)
+        link = (plan.get("library") or {}).get("id")
+        if link:
+            try:
+                library.mark_used(link)
+            except (KeyError, OSError, ValueError):
+                pass        # deleted since it was opened; the interview runs all the same
         p = prov.Metered(p, state.usage)
         r = resume.Runner(p, plan, state, observe_fn=_extractor(p),
                           similarity=embed.similarity, detour=_detour(plan))
@@ -1012,6 +1152,7 @@ def sessions(limit: int = SESSIONS_SHOWN) -> list[dict]:
             "label": snap.get("label") or raw.get("plan_id"),
             "field": snap.get("field", fields.SOFTWARE),
             "field_label": field.label if field else snap.get("field"),
+            "library": (snap.get("library") or {}).get("name"),
             "questions": len(raw.get("questions") or []),
             "turns": raw.get("turn_count") or 0,
         })

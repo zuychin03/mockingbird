@@ -1,10 +1,10 @@
 <script>
-  // Every rule about what may be asked lives in the Python domain. This file renders what the
-  // API reports and sends back what the reviewer did; it never decides whether something is
-  // allowed. When the server refuses, its own sentence is shown, because those sentences were
-  // written to explain the reason and a rewrite here would lose it.
+  import ActionMenu from '$lib/ActionMenu.svelte';
   import { tick } from 'svelte';
+  import Dropdown from '$lib/Dropdown.svelte';
+  import Hint from '$lib/Hint.svelte';
   import Icon from '$lib/Icon.svelte';
+  import SignalWave from '$lib/SignalWave.svelte';
   import { goto } from '$app/navigation';
 
   import Problem from '$lib/Problem.svelte';
@@ -24,6 +24,11 @@
   let adding = $state(null);
   let saved = $state(false);
   let sourceOpen = $state(false);
+  // "Add from the bank": one round's panel at a time, with its filters (V1.3 P4).
+  let banking = $state(null);
+  // "Save to library": the name being saved under, while the form is open.
+  let shelving = $state(null);
+  let shelved = $state('');
 
   async function call(path, options = {}) {
     busy = true;
@@ -74,20 +79,74 @@
     if (got) {
       show(got);
       saved = false;
+      shelved = '';
       sourceOpen = false;
     }
   }
 
+  const bankPath = (phase) => `/api/bank?phase=${encodeURIComponent(phase)}`;
+
+  async function openBank(phase) {
+    adding = null;
+    const got = await call(bankPath(phase));
+    if (got) banking = { ...got, competency: '', level: '', search: '' };
+  }
+
+  async function addFromBank(q) {
+    const got = await send(`/api/plan/${banking.phase}/from-bank`, { question_id: q.id });
+    if (!got) return;
+    plan = got;
+    const again = await call(bankPath(banking.phase));
+    if (again && banking) banking = { ...banking, questions: again.questions };
+  }
+
+  // The filters narrow what the server listed; they decide nothing about what may be added.
+  const bankRows = $derived.by(() => {
+    if (!banking) return [];
+    const words = banking.search.trim().toLowerCase();
+    const cap = banking.level ? banking.levels.indexOf(banking.level) : -1;
+    return banking.questions.filter(
+      (q) =>
+        (!banking.competency || q.competencies.includes(banking.competency)) &&
+        (cap < 0 || banking.levels.indexOf(q.level) <= cap) &&
+        (!words || q.text.toLowerCase().includes(words))
+    );
+  });
+
+  const today = () => {
+    const d = new Date();
+    const two = (n) => String(n).padStart(2, '0');
+    return `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()}`;
+  };
+
+  // The role the description was read as and today's date, or a standard plan's label.
+  function shelfName() {
+    if (plan.library) return plan.library.name;
+    const role = plan.job_description?.role;
+    return role ? `${role} ${today()}` : plan.label;
+  }
+
+  async function shelve(mode) {
+    const got = await send('/api/library', { name: shelving.name, mode });
+    if (!got) return;
+    show(got);
+    shelved =
+      mode === 'update'
+        ? `Updated ${got.library.name} in the library.`
+        : `Saved to the library as ${got.library.name}.`;
+    shelving = null;
+  }
+
+  const fieldOptions = $derived(fieldList.map(f => ({ value: f.id, label: f.label })));
   const fieldLabel = (id) => fieldList.find((f) => f.id === id)?.label ?? id;
   const kinds = $derived(fieldList.find((f) => f.id === stockField)?.kinds ?? []);
 
   // Detection failed and nobody has chosen since: the switch shows no field chosen.
   const undecided = $derived(
-    plan?.job_description && !plan.detected?.field && plan.field === 'general'
+    plan?.job_description && !plan.library && !plan.detected?.field && plan.field === 'general'
   );
 
-  function switchField(e) {
-    const field = e.currentTarget.value;
+  function switchField(field) {
     if (field) apply(send('/api/plan/field', { field, minutes: nMinutes() }));
   }
 
@@ -101,9 +160,10 @@
     const jd = plan?.job_description;
     if (!jd) return null;
     const used = new Set((plan.generated ?? []).map((g) => g.duty));
+    // An imported plan may carry the text alone.
     const wanted = [
-      ...jd.requirements.map((r) => ({ quote: r.evidence, why: r.name.replace(/_/g, ' ') })),
-      ...jd.duties
+      ...(jd.requirements ?? []).map((r) => ({ quote: r.evidence, why: r.name.replace(/_/g, ' ') })),
+      ...(jd.duties ?? [])
         .filter((d) => used.has(d.quote))
         .map((d) => ({ quote: d.quote, why: 'a generated question' }))
     ];
@@ -150,14 +210,7 @@
     }
   }
 
-  /* "Save and start" used to save and navigate, and start nothing. The interview page resumes
-   * whatever interview is live, so it reopened an unfinished one from weeks earlier instead of
-   * the plan just saved -- and its plan picker only appears when there is no interview at all,
-   * so there was no way past it. It now starts the saved plan itself.
-   *
-   * An unfinished interview is replaced, not resumed, so that takes a second press, the same
-   * as deleting one: the first press says what will be left behind. Nothing is lost -- the
-   * record stays in History with whatever was answered -- but it should not happen unseen. */
+  // Replacing an unfinished interview takes a second press.
   let leaving = $state(null);
   let goButton = $state(null);
 
@@ -214,8 +267,7 @@
     return `${m}:${String(s).padStart(2, '0')}`;
   }
 
-  // The running order is numbered straight through, and each row carries the time the
-  // interview is expected to reach when it starts. Both are the sheet's own arithmetic.
+  // The planned start of a question is cumulative across rounds.
   const rows = $derived.by(() => {
     if (!plan) return [];
     const out = [];
@@ -223,7 +275,7 @@
     let at = 0;
     for (const phase of plan.phases) {
       for (let i = 0; i < phase.questions.length; i++) {
-        out.push({ n: ++n, at, phase, index: i, q: phase.questions[i], first: i === 0 });
+        out.push({ n: ++n, at, phase, index: i, q: phase.questions[i] });
         at += phase.secs;
       }
     }
@@ -246,492 +298,536 @@
   $effect(() => {
     load();
   });
+
+  async function addQuestion(phase, bank) {
+    if (bank) await openBank(phase);
+    else {
+      banking = null;
+      adding = { phase, text: '' };
+    }
+    await tick();
+    const panel = document.getElementById('add-' + phase);
+    panel?.scrollIntoView({ block: 'center' });
+    panel?.querySelector('textarea, [role="combobox"]')?.focus({ preventScroll: true });
+  }
 </script>
 
 <main>
-  <span class="sheet-id num" aria-hidden="true">FORM MB-01 / REVIEW COPY</span>
-  <Problem {problem} onretry={load} />
-
-  {#if busy}
-    <p class="working" role="status">
-      <span class="sweep"><span></span></span>
-      Working. Reading a description runs the model on your machine, so it takes a moment.
-    </p>
-  {/if}
-
-  {#if !plan}
-    <div class="lede">
-      <div>
-        <h1>Build an interview</h1>
-        <p>
-          Nothing is asked that you have not read first. Start from a job description or a
-          standard plan, then edit the running order before anyone sits it.
-        </p>
-      </div>
-      <dl class="assurance">
-        <div><dt class="num">01</dt><dd>Draft from evidence</dd></div>
-        <div><dt class="num">02</dt><dd>Review every question</dd></div>
-        <div><dt class="num">03</dt><dd>Approve before use</dd></div>
-      </dl>
-    </div>
-  {/if}
-
-  {#if !plan || sourceOpen}
-    <section class="source">
-      <div class="col">
-        <label for="jd">From a job description</label>
-        <textarea
-          id="jd"
-          bind:value={jd}
-          rows="6"
-          placeholder="Paste the description. The competencies it actually evidences become the interview; the ones it only names are dropped."
-        ></textarea>
-        <button
-          class="go"
-          disabled={busy || jd.trim().length < 100}
-          onclick={() =>
-            apply(send('/api/plan/from-description', { text: jd, minutes: nMinutes() }))}
-        >
-          Read it and plan
-        </button>
-        {#if jd.trim().length > 0 && jd.trim().length < 100}
-          <p class="hint">{100 - jd.trim().length} more characters before there is enough to read.</p>
-        {/if}
-      </div>
-
-      <div class="col">
-        <label for="stock-field">From a standard plan</label>
-        <select id="stock-field" class="field-select" bind:value={stockField} disabled={busy}>
-          {#each fieldList as f}
-            <option value={f.id}>{f.label}</option>
-          {/each}
-        </select>
-        <div class="kinds">
-          {#each kinds as k}
-            <button
-              class="kind"
-              disabled={busy}
-              onclick={() =>
-                apply(send('/api/plan/from-stock', { kind: k.id, field: stockField, minutes: nMinutes() }))}
-            >
-              <span class="kind-name">{k.label}</span>
-              <span class="kind-note">{k.note}</span>
-            </button>
-          {/each}
-        </div>
-
-        <label for="mins" class="spaced">Target length</label>
-        <div class="mins">
-          <input id="mins" bind:value={minutes} inputmode="numeric" placeholder="e.g. 40" />
-          <span class="unit">minutes</span>
-        </div>
-        <p class="hint">Optional. Left empty, each plan runs at its full length.</p>
-      </div>
-    </section>
-  {/if}
-
-  {#if plan}
-    <header class="masthead">
-      <div>
-        {#if plan.job_description}
-          <div class="read-as">
-            <p class="read-line">
-              {#if undecided}
-                Could not tell which field this is, so it is planned as {fieldLabel(plan.field)}.
-              {:else if !plan.detected?.field}
-                Read as {fieldLabel(plan.field)}, as you chose. It could not tell which field this is.
-              {:else if plan.detected.field === plan.field}
-                Read as {fieldLabel(plan.field)}, because:
-                <span class="evidence">{plan.detected.evidence}</span>
-              {:else}
-                Read as {fieldLabel(plan.field)}, as you chose. It read
-                {fieldLabel(plan.detected.field)} first, because:
-                <span class="evidence">{plan.detected.evidence}</span>
-              {/if}
-            </p>
-            <label class="switch">
-              <span>Read it as another field</span>
-              <select
-                class="field-select"
-                value={undecided ? '' : plan.field}
-                disabled={busy}
-                onchange={switchField}
-              >
-                {#if undecided}
-                  <option value="" disabled>Choose a field</option>
-                {/if}
-                {#each fieldList as f}
-                  <option value={f.id}>{f.label}</option>
-                {/each}
-              </select>
-            </label>
+  <aside data-surface="plum">
+    <div class="summary">
+      <div class="tools">
+        <a href="/library"><Icon name="folder" /> Plan library</a>
+        {#if plan}
+          <div class="plan-tools">
+          <button class="ghost" disabled={busy} aria-label="Save only" title="Save without starting" onclick={() => save(false)}>
+            <Icon name="save" size={18} />
+          </button>
+          <button class="ghost" aria-label={sourceOpen ? 'Close' : 'New plan'} title={sourceOpen ? 'Close' : 'New plan'} aria-expanded={sourceOpen} onclick={() => {
+            sourceOpen = !sourceOpen;
+            if (sourceOpen) window.scrollTo(0, 0);
+          }}>
+            <Icon name={sourceOpen ? 'close' : 'add'} size={18} />
+          </button>
           </div>
         {/if}
-        <h1>{plan.label}</h1>
+      </div>
+      <h1 class:long={plan?.label?.length > 30}>{plan?.label || 'Build an interview'}</h1>
+      {#if plan}
         <p class="meta">
-          <span class="num">{rows.length}</span> questions
-          <span class="sep">·</span>
-          about <span class="num">{Math.round(total / 60)}</span> minutes
-          {#if plan.spec}
-            <span class="sep">·</span> from a job description
-          {/if}
+          {rows.length} {rows.length === 1 ? 'question' : 'questions'}
+          <span>·</span> <Icon name="clock" /> About {Math.round(total / 60)} min
         </p>
-        {#if plan.written}
-          <p class="meta">{plan.written}</p>
-        {/if}
-      </div>
-      <button class="ghost" onclick={() => (sourceOpen = !sourceOpen)}>
-        {sourceOpen ? 'Close' : 'Start over'}
-      </button>
-    </header>
-
-    {#if plan.spec}
-      <section class="block">
-        <h2>What the description asked for</h2>
-        <ul class="reqs">
-          {#each plan.spec.requirements as r}
-            <li>
-              <span class="req-name">{r.name}</span>
-              <span class="evidence">{r.evidence}</span>
-            </li>
-          {/each}
-        </ul>
-        {#if plan.spec.dropped.length}
-          <p class="note">
-            Named but not evidenced by the description's own words, so not used:
-            {plan.spec.dropped.map((r) => r.name).join(', ')}.
+        {#if plan.written}<p class="meta">{plan.written}</p>{/if}
+      {:else}
+        <p class="meta">Start with a job description or choose a standard plan.</p>
+      {/if}
+      <div class="wave"><SignalWave /></div>
+      <section class="finish">
+        <h2>Before you start</h2>
+        {#if plan}
+          <p class="note" role={leaving ? 'alert' : undefined}>
+            {#if leaving}
+              Starting ends the interview from {day(leaving.started_at)} at question {leaving.question_number} of {leaving.question_total}. Answers stay in History.
+            {:else if saved}
+              Plan saved.
+            {:else}
+              Check the questions and timing. Starting saves this plan.
+            {/if}
           </p>
+          <div class="finish-row">
+            <button
+              class="go"
+              class:armed={leaving}
+              disabled={busy}
+              bind:this={goButton}
+              onclick={() => save(true)}
+              onblur={() => {
+                if (!busy) leaving = null;
+              }}
+            >
+              {leaving ? 'Leave it and start this one' : 'Approve & start'} <Icon name="next" size={14} />
+            </button>
+            <button
+              disabled={busy}
+              title="Save to library" aria-label="Save to library"
+              aria-expanded={!!shelving}
+              onclick={() => {
+                shelved = '';
+                shelving = shelving ? null : { name: shelfName() };
+              }}
+            >
+              <Icon name="bookmark" />
+            </button>
+          </div>
+          {#if shelving}
+            <div class="shelf-form">
+              <label for="shelf-name">Name in the library</label>
+              <input id="shelf-name" bind:value={shelving.name} maxlength="80" />
+              <div class="ops">
+                {#if plan.library}
+                  <button class="go small" disabled={busy || !shelving.name.trim()} onclick={() => shelve('update')}>
+                    Update {plan.library.name}
+                  </button>
+                  <button class="small" disabled={busy || !shelving.name.trim()} onclick={() => shelve('new')}>
+                    Save as new
+                  </button>
+                {:else}
+                  <button class="go small" disabled={busy || !shelving.name.trim()} onclick={() => shelve('new')}>
+                    Save to library
+                  </button>
+                {/if}
+                <button class="ghost small" onclick={() => (shelving = null)}>Cancel</button>
+              </div>
+              {#if plan.generated.length}
+                <p class="note">
+                  Saved questions stay the same across interviews.
+                </p>
+              {/if}
+            </div>
+          {/if}
+          {#if shelved}
+            <p class="note" role="status">{shelved} <a href="/library">Open the library</a></p>
+          {/if}
+        {:else}
+          <p class="note">You can edit questions and timing before you start.</p>
         {/if}
       </section>
+    </div>
+  </aside>
+
+  <div class="sheet">
+    <Problem {problem} onretry={load} />
+
+    {#if busy}
+      <p class="working" role="status">
+        <span class="sweep"><span></span></span>
+        Preparing your plan…
+      </p>
     {/if}
 
-    {#if plan.gaps.length}
-      <section class="block gaps">
-        <h2>Not covered by this plan</h2>
-        <div class="gap-row">
-          {#each plan.gaps as g}
-            <button class="gap" disabled={busy} onclick={() => apply(send('/api/proposals', { competency: g }))}>
-              <Icon name="add" size={13} />
-              {g}
-            </button>
-          {/each}
+    {#if !plan || sourceOpen}
+      <section class="source">
+        <div class="col">
+          <label for="jd">From a job description</label>
+          <textarea
+            id="jd"
+            bind:value={jd}
+            rows="6"
+            placeholder="Paste the job description (at least 100 characters)."
+          ></textarea>
+          <button
+            class="go"
+            disabled={busy || jd.trim().length < 100}
+            onclick={() =>
+              apply(send('/api/plan/from-description', { text: jd, minutes: nMinutes() }))}
+          >
+            Create plan
+          </button>
+          {#if jd.trim().length > 0 && jd.trim().length < 100}
+            <p class="hint">{100 - jd.trim().length} more characters needed.</p>
+          {/if}
         </div>
-        <p class="note">
-          Ask the model to draft a question for any of these. Nothing it writes can be asked
-          until you approve it.
-        </p>
+
+        <div class="col">
+          <label id="stock-field-label" for="stock-field">From a standard plan</label>
+          <Dropdown id="stock-field" options={fieldOptions} value={stockField} disabled={busy}
+            onchange={field => (stockField = field)} />
+          <div class="kinds">
+            {#each kinds as k}
+              <button
+                class="kind" title={k.note}
+                disabled={busy}
+                onclick={() =>
+                  apply(send('/api/plan/from-stock', { kind: k.id, field: stockField, minutes: nMinutes() }))}
+              >
+                <span class="kind-name">{k.label}</span>
+                <Icon name="next" />
+              </button>
+            {/each}
+          </div>
+
+          <label for="mins" class="spaced">Target length</label>
+          <div class="mins">
+            <input id="mins" bind:value={minutes} inputmode="numeric" placeholder="e.g. 40" />
+            <span class="unit">minutes</span>
+          </div>
+          <p class="hint">Leave blank for the full plan.</p>
+        </div>
       </section>
     {/if}
 
-    <section class="block">
-      <div class="order-head">
-        <h2>Running order</h2>
-        <span class="slug legend">
-          <span class="legend-item"><b class="mark scored"></b> scored</span>
-          <span class="legend-item"><b class="mark gen"></b> written by the model</span>
-        </span>
-      </div>
-
-      <ol class="order">
-        {#each rows as row (row.phase.id + ':' + row.index)}
-          {#if row.first}
-            <li class="phase-head">
-              <span class="slug">{row.phase.id.replace(/_/g, ' ')}</span>
-              {#if row.phase.scored}
-                <span class="mark scored" title="Answers here are scored in the report"></span>
-              {/if}
-              <span class="rule"></span>
-              <span class="num phase-dur">{clock(row.phase.secs * row.phase.questions.length)}</span>
-            </li>
+    {#if plan}
+      {#if plan.job_description}
+        <div class="read-as">
+          <label id="plan-field-label" for="plan-field">Interview field</label>
+          <Dropdown id="plan-field" options={fieldOptions} value={undecided ? '' : plan.field}
+            placeholder="Choose a field" disabled={busy} onchange={switchField} />
+          {#if undecided}
+            <span class="read-line">No match found. Using {fieldLabel(plan.field)}.</span>
+          {:else if plan.detected?.field}
+            <Hint label="Why this field">
+              Matched {fieldLabel(plan.detected.field)}{plan.detected.evidence ? ' from “' + plan.detected.evidence + '”' : ''}.
+              Changing the field rebuilds the plan.
+            </Hint>
           {/if}
+        </div>
+      {/if}
+      {#if plan.library}
+        <p class="read-line from-library">
+          Library · <a href="/library">{plan.library.name}</a>
+        </p>
+      {/if}
+      <section class="questions">
+        <div class="order-head">
+          <h2>Interview plan</h2>
+          {#if plan.phases.some(p => p.editable && p.questions.length)}
+            <ActionMenu label="Add question" quiet disabled={busy}>
+              {#snippet trigger()}<span class="add-trigger"><Icon name="add" /> Add question</span>{/snippet}
+              {#snippet children(close)}
+                {#each plan.phases.filter(p => p.editable && p.questions.length) as phase (phase.id)}
+                  <div class="add-options">
+                    <span class="phase">{phase.id.replace(/_/g, ' ')}</span>
+                    <button onclick={() => { close(); addQuestion(phase.id, false); }}>Write question</button>
+                    <button onclick={() => { close(); addQuestion(phase.id, true); }}>From bank</button>
+                  </div>
+                {/each}
+              {/snippet}
+            </ActionMenu>
+          {/if}
+        </div>
 
-          <li class="row" class:editing={editing?.phase === row.phase.id && editing?.index === row.index}>
-            <span class="num n">{String(row.n).padStart(2, '0')}</span>
-            <span class="num at">{clock(row.at)}</span>
+        <ol class="order">
+          {#each rows as row (row.phase.id + ':' + row.index)}
+            <li class="row" class:editing={editing?.phase === row.phase.id && editing?.index === row.index}>
+              <span class="num n">{String(row.n).padStart(2, '0')}</span>
+              <span class="num at" title="Starts at {clock(row.at)}">{row.phase.secs % 60 ? clock(row.phase.secs) : row.phase.secs / 60 + ' min'}</span>
 
-            <div class="body">
-              {#if editing && editing.phase === row.phase.id && editing.index === row.index}
-                <textarea
-                  bind:value={editing.text}
-                  rows="3"
-                  aria-label="Edit question {row.n}"
-                ></textarea>
-                <div class="ops">
-                  <button class="go small" disabled={busy} onclick={commitEdit}>Save question</button>
-                  <button class="ghost small" onclick={() => (editing = null)}>Cancel</button>
+              <div class="body">
+                <div class="phase">
+                  {row.phase.id === 'warmup' ? 'Warm-up' : row.phase.id.replace(/_/g, ' ')}
+                  {#if slot(row.q) || row.q.source === 'generated'}
+                    <span class="origin">{slot(row.q) ? 'From job description' : 'Generated'}</span>
+                  {/if}
                 </div>
-              {:else}
-                <p class="q">
-                  {row.q.text}
-                  {#if slot(row.q)}<span class="mark gen" title="Written by the model from the description. Saving the plan approves it"></span>{:else if row.q.source === 'generated'}<span class="mark gen" title="Written by the model, approved by you"></span>{/if}
-                </p>
-                {#if row.q.edited_from}
-                  <p class="was">Edited. Was: {row.q.edited_from}</p>
+                {#if editing && editing.phase === row.phase.id && editing.index === row.index}
+                  <textarea
+                    bind:value={editing.text}
+                    rows="3"
+                    aria-label="Edit question {row.n}"
+                  ></textarea>
+                  <div class="ops">
+                    <button class="go small" disabled={busy} onclick={commitEdit}>Save question</button>
+                    <button class="ghost small" onclick={() => (editing = null)}>Cancel</button>
+                  </div>
+                {:else}
+                  <p class="q">
+                    {row.q.text}
+                  </p>
+                  {#if row.q.edited_from}
+                    <p class="was">Edited <Hint label="Original question">{row.q.edited_from}</Hint></p>
+                  {/if}
+                  {#if slot(row.q)}
+                    {@const g = slot(row.q)}
+                    <details class="source-detail">
+                    <summary>Source and options</summary>
+                    <p class="from"><span class="evidence">{g.duty}</span></p>
+                    <div class="slot-ops">
+                      {#if g.frozen}
+                        <span class="frozen">Saved in the library as written</span>
+                      {:else}
+                        <button class="op text" disabled={busy} onclick={() => apply(send(`/api/plan/generated/${g.n}/replace`, {}))}>
+                          Replace
+                        </button>
+                        <button class="op text" disabled={busy} onclick={() => apply(send(`/api/plan/generated/${g.n}/bank`, {}))}>
+                          Use a bank question
+                        </button>
+                      {/if}
+                      {#if g.kept}
+                        <span class="kept">Kept</span>
+                      {:else}
+                        <button class="op text" disabled={busy} onclick={() => apply(send(`/api/plan/generated/${g.n}/keep`, {}))}>
+                          Keep for future plans
+                        </button>
+                      {/if}
+                    </div>
+                    </details>
+                  {/if}
                 {/if}
-                {#if slot(row.q)}
-                  {@const g = slot(row.q)}
-                  <p class="from">From the description: <span class="evidence">{g.duty}</span></p>
-                  <div class="slot-ops">
-                    <button class="op text" disabled={busy} onclick={() => apply(send(`/api/plan/generated/${g.n}/replace`, {}))}>
-                      Replace
-                    </button>
-                    <button class="op text" disabled={busy} onclick={() => apply(send(`/api/plan/generated/${g.n}/bank`, {}))}>
-                      Use a bank question
-                    </button>
-                    {#if g.kept}
-                      <span class="kept">Kept</span>
-                    {:else}
-                      <button class="op text" disabled={busy} onclick={() => apply(send(`/api/plan/generated/${g.n}/keep`, {}))}>
-                        Keep for future plans
+              </div>
+
+              {#if row.phase.editable && editing?.phase !== row.phase.id}
+                <ActionMenu label="Question {row.n} actions" quiet disabled={busy}>
+                  {#snippet trigger()}<Icon name="more" size={19} />{/snippet}
+                  {#snippet children(close)}
+                    <div class="row-actions">
+                      <button aria-label="Edit question {row.n}" onclick={async () => {
+                        close();
+                        editing = { phase: row.phase.id, index: row.index, text: row.q.text };
+                        await tick();
+                        document.querySelector('.row.editing textarea')?.focus();
+                      }}><Icon name="edit" /> Edit question</button>
+                      <button disabled={busy || row.index === 0}
+                        onclick={() => { close(); apply(send(`/api/plan/${row.phase.id}/questions/${row.index}/move`, { to: row.index - 1 })); }}>
+                        <Icon name="up" /> Move earlier
                       </button>
-                    {/if}
+                      <button disabled={busy || row.index === row.phase.questions.length - 1}
+                        onclick={() => { close(); apply(send(`/api/plan/${row.phase.id}/questions/${row.index}/move`, { to: row.index + 1 })); }}>
+                        <Icon name="down" /> Move later
+                      </button>
+                      <button class="danger" aria-label="Remove question {row.n}" disabled={busy}
+                        onclick={() => { close(); apply(call(`/api/plan/${row.phase.id}/questions/${row.index}`, { method: 'DELETE' })); }}>
+                        <Icon name="remove" /> Remove
+                      </button>
+                    </div>
+                  {/snippet}
+                </ActionMenu>
+              {/if}
+            </li>
+
+            {#if row.index === row.phase.questions.length - 1 && row.phase.editable && (adding?.phase === row.phase.id || banking?.phase === row.phase.id)}
+              <li class="add" id="add-{row.phase.id}">
+                {#if adding && adding.phase === row.phase.id}
+                  <textarea
+                    bind:value={adding.text}
+                    rows="3"
+                    aria-label="Add a question to {row.phase.id.replace(/_/g, ' ')}"
+                    placeholder="Write your question"
+                  ></textarea>
+                  <div class="ops">
+                    <button class="go small" disabled={busy || !adding.text.trim()} onclick={commitAdd}>Add to {row.phase.id.replace(/_/g, ' ')}</button>
+                    <button class="ghost small" onclick={() => (adding = null)}>Cancel</button>
+                  </div>
+                {:else if banking && banking.phase === row.phase.id}
+                  {@const round = row.phase.id.replace(/_/g, ' ')}
+                  <div class="bank" role="region" aria-label="Bank questions for {round}">
+                    <div class="bank-head">
+                      <h3>Bank questions for {round}</h3>
+                      <button class="ghost small" onclick={() => (banking = null)}>Close</button>
+                    </div>
+                    <div class="bank-filters">
+                      <div class="filter">
+                        <label id="bank-competency-label" for="bank-competency">Competency</label>
+                        <Dropdown id="bank-competency" compact value={banking.competency}
+                          options={[{ value: '', label: 'All' }, ...Object.entries(banking.competencies).map(
+                            ([value, title]) => ({ value, label: value.replaceAll('_', ' '), title })
+                          )]}
+                          onchange={value => (banking.competency = value)} />
+                      </div>
+                      <div class="filter">
+                        <label id="bank-level-label" for="bank-level">Fair to ask</label>
+                        <Dropdown id="bank-level" compact value={banking.level}
+                          options={[{ value: '', label: 'Any level' }, ...banking.levels.map(
+                            value => ({ value, label: 'A ' + value + ' candidate' })
+                          )]}
+                          onchange={value => (banking.level = value)} />
+                      </div>
+                      <label class="grow">
+                        Search
+                        <input type="search" bind:value={banking.search} placeholder="Words in the question" />
+                      </label>
+                    </div>
+                    <p class="note">
+                      {bankRows.length} of {banking.questions.length} bank questions for this round.
+                    </p>
+                    <ul class="bank-list">
+                      {#each bankRows as q (q.id)}
+                        <li class:off={!q.askable || q.in_plan}>
+                          <div>
+                            <p class="bank-q">{q.text}</p>
+                            <p class="bank-meta">
+                              {q.competencies.map((c) => c.replace(/_/g, ' ')).join(', ')}
+                              <span class="sep">·</span> {q.level} and up
+                              {#if q.source === 'generated' && q.askable}<span class="sep">·</span> approved from a description{/if}
+                              {#if q.in_plan}<span class="sep">·</span> <b>in this plan</b>{/if}
+                            </p>
+                            {#if q.reason}<p class="bank-meta">{q.reason}</p>{/if}
+                          </div>
+                          <button
+                            class="op text"
+                            disabled={busy || !q.askable || q.in_plan}
+                            aria-label="Add to {round}: {q.text}"
+                            onclick={() => addFromBank(q)}
+                          >
+                            <Icon name="add" size={13} /> Add
+                          </button>
+                        </li>
+                      {:else}
+                        <li class="none">No bank question matches these filters.</li>
+                      {/each}
+                    </ul>
                   </div>
                 {/if}
-              {/if}
-            </div>
-
-            <!-- Its own column, not a block under the question: in flow beneath the text these
-                 reserved their height whether shown or not, so every editable row stood taller
-                 than every structural one and the sheet lost its rhythm. -->
-            {#if row.phase.editable && editing?.phase !== row.phase.id}
-              <div class="ops cue">
-                <button class="op" aria-label="Edit question {row.n}" onclick={() => (editing = { phase: row.phase.id, index: row.index, text: row.q.text })}>
-                  <Icon name="edit" size={13} />
-                </button>
-                <button
-                  class="op"
-                  aria-label="Move question {row.n} earlier"
-                  disabled={busy || row.index === 0}
-                  onclick={() => apply(send(`/api/plan/${row.phase.id}/questions/${row.index}/move`, { to: row.index - 1 }))}
-                >
-                  <Icon name="up" size={13} />
-                </button>
-                <button
-                  class="op"
-                  aria-label="Move question {row.n} later"
-                  disabled={busy || row.index === row.phase.questions.length - 1}
-                  onclick={() => apply(send(`/api/plan/${row.phase.id}/questions/${row.index}/move`, { to: row.index + 1 }))}
-                >
-                  <Icon name="down" size={13} />
-                </button>
-                <button
-                  class="op danger"
-                  aria-label="Remove question {row.n}"
-                  disabled={busy}
-                  onclick={() => apply(call(`/api/plan/${row.phase.id}/questions/${row.index}`, { method: 'DELETE' }))}
-                >
-                  <Icon name="remove" size={13} />
-                </button>
-              </div>
+              </li>
             {/if}
-          </li>
-
-          {#if row.index === row.phase.questions.length - 1 && row.phase.editable}
-            <li class="add">
-              {#if adding && adding.phase === row.phase.id}
-                <textarea
-                  bind:value={adding.text}
-                  rows="3"
-                  aria-label="Add a question to {row.phase.id.replace(/_/g, ' ')}"
-                  placeholder="Your own question, in your own words."
-                ></textarea>
-                <div class="ops">
-                  <button class="go small" disabled={busy || !adding.text.trim()} onclick={commitAdd}>Add to {row.phase.id.replace(/_/g, ' ')}</button>
-                  <button class="ghost small" onclick={() => (adding = null)}>Cancel</button>
-                </div>
-              {:else}
-                <button class="op" onclick={() => (adding = { phase: row.phase.id, text: '' })}>
-                  <Icon name="add" size={13} /> Add a question here
-                </button>
-              {/if}
-            </li>
-          {/if}
-        {/each}
-      </ol>
-    </section>
-
-    {#if description}
-      <section class="block">
-        <details class="jd">
-          <summary>Job description</summary>
-          <p class="jd-text">
-            {#each description.parts as part}{#if part.why}<mark title={part.why}>{part.text}</mark>{:else}{part.text}{/if}{/each}
-          </p>
-          {#if description.loose.length}
-            <p class="note">Not found word for word in the text:</p>
-            <ul class="reqs">
-              {#each description.loose as w}
-                <li>
-                  <span class="req-name">{w.why}</span>
-                  <span class="evidence">{w.quote}</span>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        </details>
+          {/each}
+        </ol>
       </section>
-    {/if}
 
-    {#if proposals.length}
-      <section class="block proposals">
-        <h2>Awaiting your approval</h2>
-        <p class="note">
-          Written by the model. None of these can be asked until you approve it, and approving
-          adds it to your bank for later plans too.
-        </p>
-        {#each proposals as p}
-          <div class="proposal">
-            <p>{p.text}</p>
-            <button class="go small" disabled={busy} onclick={() => apply(send(`/api/proposals/${p.id}/approve`, {}))}>
-              <Icon name="check" size={13} /> Approve
-            </button>
+      {#if plan.spec}
+        <section class="block">
+          <h2>Job requirements</h2>
+          <ul class="reqs">
+            {#each plan.spec.requirements as r}
+              <li>
+                <span class="req-name">{r.name}</span>
+                <span class="evidence">{r.evidence}</span>
+              </li>
+            {/each}
+          </ul>
+          {#if plan.spec.dropped.length}
+            <p class="note">
+              Excluded without supporting text
+              {plan.spec.dropped.map((r) => r.name).join(', ')}.
+            </p>
+          {/if}
+        </section>
+      {/if}
+
+      {#if plan.gaps.length}
+        <section class="block gaps">
+          <h2>Not covered by this plan</h2>
+          <div class="gap-row">
+            {#each plan.gaps as g}
+              <button class="gap" disabled={busy} onclick={() => apply(send('/api/proposals', { competency: g }))}>
+                <Icon name="add" size={13} />
+                {g}
+              </button>
+            {/each}
           </div>
-        {/each}
-      </section>
-    {/if}
+          <p class="note">
+            Select a skill to draft a question for approval.
+          </p>
+        </section>
+      {/if}
 
-    <!-- 12.9: said before the interview, not only after it. Telling someone how they will be
-         judged is ordinary assessment practice, and it is what makes the report afterwards
-         something they can argue with rather than something to accept. -->
-    {#if scoring.length}
-      <section class="block scoring">
-        <h2>How the answers are scored</h2>
-        <p class="note">
-          Each of these is a fact about what you said, checked against the answer itself. The
-          report names the answer behind every one of them, so you can disagree with it.
-          {#if unscoredPhases.length}
-            Nothing in {list(unscoredPhases)} is scored.
-          {/if}
-        </p>
-        <dl class="criteria">
-          {#each scoring as c}
-            <div>
-              <dt>{c.label}</dt>
-              <dd>{c.description}</dd>
-              <dd class="where">{list(c.phases.map((p) => p.replace(/_/g, ' ')))}</dd>
+      {#if description}
+        <section class="block">
+          <details class="jd">
+            <summary>Job description</summary>
+            <p class="jd-text">
+              {#each description.parts as part}{#if part.why}<mark title={part.why}>{part.text}</mark>{:else}{part.text}{/if}{/each}
+            </p>
+            {#if description.loose.length}
+              <p class="note">No exact match</p>
+              <ul class="reqs">
+                {#each description.loose as w}
+                  <li>
+                    <span class="req-name">{w.why}</span>
+                    <span class="evidence">{w.quote}</span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </details>
+        </section>
+      {/if}
+
+      {#if proposals.length}
+        <section class="block proposals">
+          <h2>Awaiting your approval</h2>
+          <p class="note">
+            Approved questions also go into your question bank.
+          </p>
+          {#each proposals as p}
+            <div class="proposal">
+              <p>{p.text}</p>
+              <button class="go small" disabled={busy} onclick={() => apply(send(`/api/proposals/${p.id}/approve`, {}))}>
+                <Icon name="check" size={13} /> Approve
+              </button>
             </div>
           {/each}
-        </dl>
-      </section>
-    {/if}
+        </section>
+      {/if}
 
-    <section class="block finish">
-      <h2>Ready when you are</h2>
-      <div class="finish-row">
-        <button
-          class="go"
-          class:armed={leaving}
-          disabled={busy}
-          bind:this={goButton}
-          onclick={() => save(true)}
-          onblur={() => {
-            if (!busy) leaving = null;
-          }}
-        >
-          {leaving ? 'Leave it and start this one' : 'Save and start the interview'}
-        </button>
-        <button disabled={busy} onclick={() => save(false)}>Save only</button>
-      </div>
-      <p class="note" role={leaving ? 'alert' : undefined}>
-        {#if leaving}
-          An interview from {day(leaving.started_at)} is unfinished, at question
-          {leaving.question_number} of {leaving.question_total}. Press again to leave it and start
-          this plan instead. It stays in History with whatever was answered.
-        {:else if saved}
-          Saved. This plan is the one the interview will run.
-        {:else}
-          Saving keeps this running order for the interview and for later.
-        {/if}
-      </p>
-    </section>
-  {/if}
+      {#if scoring.length}
+        <section class="block scoring">
+          <h2>Scoring criteria
+            <Hint label="About scoring">Open the report to see the evidence for each criterion.</Hint>
+          </h2>
+          {#if unscoredPhases.length}
+            <p class="note">Unscored · {list(unscoredPhases)}</p>
+          {/if}
+          <dl class="criteria">
+            {#each scoring as c}
+              <div>
+                <dt>{c.label}</dt>
+                <dd>{c.description}</dd>
+                <dd class="where">{list(c.phases.map((p) => p.replace(/_/g, ' ')))}</dd>
+              </div>
+            {/each}
+          </dl>
+        </section>
+      {/if}
+    {/if}
+  </div>
 </main>
 
 <style>
   main {
-    position: relative;
-    max-width: calc(var(--page) - 4rem);
-    margin: var(--s-7) auto var(--s-8);
-    padding: var(--s-7) var(--s-5) var(--s-8);
-    background: color-mix(in srgb, var(--bg-raised) 97%, transparent);
-    border: 1px solid var(--rule-strong);
-    box-shadow: var(--shadow);
-  }
-
-  .sheet-id {
-    position: absolute;
-    top: var(--s-3);
-    right: var(--s-4);
-    color: var(--fg-faint);
-    font-size: 0.6rem;
-    letter-spacing: 0.08em;
-  }
-
-  .lede {
     display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(15rem, 0.7fr);
-    gap: var(--s-7);
-    align-items: end;
-    margin-bottom: var(--s-7);
-    padding: var(--s-5) 0 var(--s-6);
-    border-bottom: 2px solid var(--fg);
+    grid-template-columns: 38% minmax(0, 1fr);
   }
-  .lede h1 {
-    font-size: var(--step-4);
-    max-width: 12ch;
-  }
-  .lede p {
-    color: var(--fg-quiet);
-    font-size: var(--step-1);
-    margin-top: var(--s-3);
-    max-width: 54ch;
-  }
-  .assurance {
-    margin: 0;
-    border-top: 1px solid var(--rule-strong);
-  }
-  .assurance div {
-    display: grid;
-    grid-template-columns: 2rem 1fr;
-    gap: var(--s-3);
-    padding: var(--s-2) 0;
-    border-bottom: 1px solid var(--rule);
-  }
-  .assurance dt {
-    color: var(--signal);
-    font-size: var(--step--2);
-  }
-  .assurance dd {
-    margin: 0;
-    color: var(--fg-quiet);
-    font-family: var(--font-structure);
-    font-size: var(--step--1);
-  }
-
-  .source {
-    display: grid;
-    grid-template-columns: 1.35fr 1fr;
-    gap: var(--s-6);
-    padding: 0;
-    border: 1px solid var(--rule-strong);
-    margin-bottom: var(--s-7);
-    background: var(--bg-raised);
-  }
-  .col {
+  aside {
+    --pad: clamp(1.5rem, 5vw, 6rem);
+    position: sticky;
+    top: var(--strip-h);
+    height: calc(100dvh - var(--strip-h));
+    align-self: start;
+    overflow: auto;
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    padding: var(--s-5);
+    padding: 2rem var(--pad);
   }
-  .col:first-child {
-    border-right: 1px solid var(--rule-strong);
+  .summary { margin: auto 0; width: 100%; }
+  .tools, .tools a, .tools button, .meta, .finish-row button {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    font-size: .875rem;
   }
+  .plan-tools { display: flex; }
+  .plan-tools .ghost { width: 44px; justify-content: center; padding: 0; }
+  .tools, .meta { color: var(--fg-quiet); }
+  .tools { justify-content: space-between; flex-wrap: wrap; margin-bottom: 1.25rem; }
+  .tools a { color: inherit; text-decoration: none; min-height: 44px; }
+  .tools a:hover { color: var(--fg); }
+  h1 { font-size: clamp(2.5rem, 4.35vw, 5.5rem); line-height: 1.07; overflow-wrap: anywhere; }
+  h1.long { font-size: clamp(2rem, 3.3vw, 4rem); }
+  .meta { margin-top: 1rem; flex-wrap: wrap; }
+  .wave { height: clamp(8rem, 22vh, 19rem); margin-inline: calc(-1 * var(--pad)); }
+  .finish { padding-top: 1.25rem; margin-top: 1em; border-top: 1px solid var(--rule); }
+  .finish h2 { font-size: 1.0625rem; }
+  .finish .note { font-size: .875rem; margin-top: .5rem; }
+  .finish-row { margin-top: 1.5rem; }
+  .sheet { padding: clamp(2rem, 3.35vw, 5rem) 4vw 5rem; min-width: 0; overflow-wrap: anywhere; }
+  .source { display: grid; gap: var(--s-6); margin-bottom: var(--s-7); }
+  .col { display: flex; flex-direction: column; align-items: flex-start; }
+  .col + .col { border-top: 1px solid var(--rule); padding-top: var(--s-6); }
+  .col > label:not(.spaced) { color: var(--fg); font-size: var(--step-2); text-transform: none; letter-spacing: -.035em; }
   label {
     font-family: var(--font-structure);
-    font-size: var(--step--2);
+    font-size: 1.125rem;
     font-weight: 600;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    letter-spacing: -.02em;
     color: var(--fg-quiet);
     margin-bottom: var(--s-3);
   }
@@ -739,22 +835,17 @@
     margin-top: var(--s-5);
   }
   .kinds {
+    margin-top: var(--s-2);
     display: grid;
     gap: var(--s-2);
     width: 100%;
   }
-  /* Settings' select, so the two pages' selects match. */
-  .field-select {
-    background: var(--bg-raised);
-    border: 1px solid var(--rule-strong);
-    border-radius: var(--r-1);
-    padding: 10px 12px;
-    min-height: 44px;
-    margin-bottom: var(--s-2);
-  }
   .kind {
-    display: grid;
-    gap: 2px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    border-radius: 0;
     text-align: left;
     padding: var(--s-3) 0;
     background: transparent;
@@ -765,13 +856,10 @@
     border-color: var(--signal);
   }
   .kind-name {
+    font-size: 1.0625rem;
     font-family: var(--font-structure);
     font-weight: 600;
     color: var(--fg);
-  }
-  .kind-note {
-    font-size: var(--step--1);
-    color: var(--fg-quiet);
   }
   .mins {
     display: flex;
@@ -872,59 +960,19 @@
     font-size: var(--step--1);
   }
 
-  .masthead {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: var(--s-4);
-    padding: var(--s-5) 0 var(--s-4);
-    border-top: 4px solid var(--fg);
-    border-bottom: 1px solid var(--rule-strong);
-  }
-  .masthead h1 {
-    font-size: var(--step-4);
-  }
-  .masthead > div {
-    min-width: 0;
-  }
-  .masthead > button {
-    flex: none;
-  }
-  .meta {
-    color: var(--fg-quiet);
-    font-size: var(--step--1);
-    margin-top: var(--s-2);
-  }
-  .meta .num {
-    color: var(--fg);
-    font-weight: 500;
-  }
-
   .read-as {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--s-2) var(--s-5);
-    margin-bottom: var(--s-4);
+    gap: .5rem .75rem;
+    margin-bottom: 1.75rem;
   }
   .read-line {
     color: var(--fg-quiet);
     font-size: var(--step--1);
     max-width: var(--measure);
   }
-  .switch {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-3);
-    margin: 0;
-  }
-  .switch .field-select {
-    margin: 0;
-    text-transform: none;
-    letter-spacing: normal;
-    font-weight: 400;
-  }
-
+  .read-as label { margin: 0; font-size: .9375rem; }
   .from {
     color: var(--fg-faint);
     font-size: var(--step--1);
@@ -947,15 +995,18 @@
     font-weight: 600;
     padding: 0 var(--s-2);
   }
+  .frozen {
+    color: var(--fg-faint);
+    font-size: var(--step--1);
+    padding: 0 var(--s-2) 0 0;
+  }
 
   .jd summary {
     cursor: pointer;
     font-family: var(--font-structure);
-    font-size: var(--step--2);
+    font-size: 1rem;
     font-weight: 600;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--review-blue-deep);
+    color: var(--review-heading);
     min-height: 44px;
     display: flex;
     align-items: center;
@@ -984,7 +1035,7 @@
     margin-top: var(--s-3);
   }
   .jd-text mark {
-    background: color-mix(in srgb, var(--cue) 30%, transparent);
+    background: var(--cue-paper);
     color: var(--fg);
     padding: 0 1px;
   }
@@ -997,12 +1048,8 @@
     margin-top: var(--s-7);
   }
   .block h2 {
-    font-size: var(--step--2);
-    font-family: var(--font-structure);
-    font-weight: 600;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--review-blue-deep);
+    font-size: var(--step-2);
+    color: var(--review-heading);
     margin-bottom: var(--s-4);
   }
   .note {
@@ -1012,8 +1059,6 @@
     margin-top: var(--s-3);
   }
 
-  /* Two columns where there is room, one where there is not. Six criteria in a single column
-     push the button that starts the interview off the sheet. */
   .criteria {
     margin: var(--s-4) 0 0;
     display: grid;
@@ -1093,85 +1138,62 @@
 
   .order-head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: var(--s-4);
     flex-wrap: wrap;
+    margin-bottom: .65rem;
   }
-  .legend {
+  .row-actions { display: grid; }
+  .row-actions button, .add-options button {
     display: flex;
-    gap: var(--s-4);
-    letter-spacing: 0.06em;
-  }
-  .legend-item {
-    display: inline-flex;
+    gap: .6rem;
+    justify-content: flex-start;
     align-items: center;
-    gap: var(--s-2);
+    border: none;
+    font: 500 .875rem var(--font-prose);
   }
-
-  .mark {
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    display: inline-block;
-    flex: none;
-  }
-  .mark.scored {
-    background: var(--signal);
-  }
-  .mark.gen {
-    background: var(--pending);
-    margin-left: var(--s-2);
-    vertical-align: 0.12em;
-  }
-
+  .row-actions button:hover:not(:disabled), .add-options button:hover:not(:disabled) { background: var(--bg-sunk); }
+  .row-actions button.danger, .add-trigger { color: var(--signal); }
+  .add-trigger { display: inline-flex; align-items: center; gap: .6rem; }
+  .add-options { display: grid; grid-template-columns: 1fr auto; }
+  .add-options + .add-options { border-top: 1px solid var(--rule); }
+  .add-options .phase { grid-column: 1 / -1; padding: .6rem .85rem 0; }
+  .origin { margin-left: .5rem; border-radius: 3px; padding: .15rem .35rem; font-size: .75rem; background: var(--cue-paper); color: var(--cue-ink); }
+  .source-detail summary { color: var(--fg-quiet); font-size: .8125rem; cursor: pointer; margin-top: .4rem; }
   .order {
     list-style: none;
     margin: 0;
     padding: 0;
-    border-top: 2px solid var(--fg);
-    border-bottom: 1px solid var(--fg);
+    border-top: 1px solid var(--fg);
   }
-
-  .phase-head {
-    display: flex;
-    align-items: center;
-    gap: var(--s-3);
-    padding: var(--s-5) var(--s-3) var(--s-2);
-    background: color-mix(in srgb, var(--review-blue) 5%, transparent);
-  }
-  .phase-head .rule {
-    flex: 1;
-    height: 1px;
-    background: var(--rule);
-  }
-  .phase-dur {
-    font-size: var(--step--2);
-    color: var(--fg-faint);
-  }
-
+  .phase { color: var(--fg-quiet); font-size: .8125rem; margin-bottom: .2rem; }
+  .phase::first-letter { text-transform: uppercase; }
   .row {
     display: grid;
-    grid-template-columns: 2.25rem 3.25rem minmax(0, 54ch) auto;
+    grid-template-columns: 2.5rem minmax(0, 1fr) auto 44px;
     justify-content: start;
     gap: var(--s-3);
-    padding: var(--s-3);
+    padding: 1.25rem 0;
     border-bottom: 1px solid var(--rule);
-    align-items: baseline;
+    align-items: center;
     transition: background 140ms var(--ease);
   }
   .row:hover,
   .row:focus-within {
-    background: color-mix(in srgb, var(--review-blue) 6%, transparent);
+    background: color-mix(in srgb, var(--review-tint) 6%, transparent);
   }
   .row .n {
     font-size: var(--step--1);
     font-weight: 500;
-    color: var(--signal);
+    color: var(--fg-quiet);
   }
   .row .at {
-    font-size: var(--step--2);
-    color: var(--fg-faint);
+    grid-column: 3;
+    grid-row: 1;
+    font: 400 .8125rem var(--font-prose);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-quiet);
   }
   .q {
     font-size: var(--step-1);
@@ -1190,11 +1212,6 @@
     flex-wrap: wrap;
     margin-top: var(--s-2);
   }
-  .ops.cue {
-    margin-top: 0;
-    align-self: center;
-    flex-wrap: nowrap;
-  }
   .op {
     display: inline-flex;
     align-items: center;
@@ -1203,37 +1220,16 @@
     border-color: transparent;
     color: var(--fg-faint);
     padding: 0;
-    min-width: 44px;
-    min-height: 44px;
+    min-width: 34px;
+    min-height: 36px;
     font-size: var(--step--2);
   }
   .op:hover:not(:disabled) {
     color: var(--fg);
     border-color: var(--rule-strong);
   }
-  .op.danger:hover:not(:disabled) {
-    color: var(--signal);
-    border-color: color-mix(in srgb, var(--tally) 45%, transparent);
-  }
-
-  /* The controls are quiet until the row is in play, so a fourteen-row sheet reads as a
-   * sheet rather than as ninety buttons. They stay reachable by keyboard throughout. */
-  .row .ops.cue {
-    opacity: 0;
-    transition: opacity 140ms var(--ease);
-  }
-  .row:hover .ops.cue,
-  .row:focus-within .ops.cue {
-    opacity: 1;
-  }
-  @media (max-width: 40rem) {
-    .row .ops.cue {
-      opacity: 1;
-    }
-  }
-
   .add {
-    padding: var(--s-2) var(--s-3) var(--s-2) calc(2.25rem + 3.25rem + var(--s-3) * 3);
+    padding: var(--s-2) var(--s-3) var(--s-2) calc(2.5rem + var(--s-3));
     border-bottom: 1px solid var(--rule);
   }
 
@@ -1254,6 +1250,111 @@
     padding-left: var(--s-4);
   }
 
+  .from-library {
+    margin-bottom: var(--s-2);
+  }
+  .from-library a {
+    color: var(--signal);
+  }
+
+  .bank {
+    margin: var(--s-2) 0 var(--s-3);
+    padding: var(--s-4);
+    border: 1px solid var(--rule-strong);
+    border-left: 3px solid var(--review-tint);
+    background: var(--bg-raised);
+  }
+  .bank-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-3);
+  }
+  .bank-head h3 {
+    font-size: var(--step-0);
+  }
+  .bank-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2) var(--s-4);
+    margin-top: var(--s-3);
+  }
+  .bank-filters .filter { --dropdown-width: 13rem; max-width: 100%; }
+  .bank-filters .filter, .bank-filters label {
+    display: grid;
+    gap: var(--s-1);
+    margin: 0;
+  }
+  .bank-filters label.grow {
+    flex: 1 1 14rem;
+  }
+  .bank-filters input {
+    margin: 0;
+    min-height: 44px;
+    text-transform: none;
+    letter-spacing: normal;
+    font-weight: 400;
+    font-size: var(--step--1);
+  }
+  .bank-list {
+    list-style: none;
+    padding: 0;
+    margin-top: var(--s-2);
+    max-height: 26rem;
+    overflow-y: auto;
+    border-top: 1px solid var(--rule);
+  }
+  .bank-list li {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--s-3);
+    padding: var(--s-3) 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .bank-list li.off .bank-q {
+    color: var(--fg-quiet);
+  }
+  .bank-list li.none {
+    color: var(--fg-faint);
+    font-size: var(--step--1);
+  }
+  .bank-q {
+    max-width: 54ch;
+  }
+  .bank-meta {
+    color: var(--fg-faint);
+    font-size: var(--step--1);
+    margin-top: var(--s-1);
+  }
+  .bank-meta b {
+    color: var(--fg-quiet);
+    font-weight: 600;
+  }
+  .bank-list .op.text {
+    flex: none;
+    padding: 0 var(--s-2);
+  }
+
+  .shelf-form {
+    margin-top: var(--s-4);
+    max-width: 32rem;
+  }
+  .shelf-form label {
+    display: block;
+    margin-bottom: var(--s-2);
+  }
+  .shelf-form input {
+    width: 100%;
+    min-height: 44px;
+  }
+  .small {
+    padding: 7px 12px;
+  }
+  .note a {
+    color: var(--signal);
+  }
+
   .finish-row {
     display: flex;
     gap: var(--s-3);
@@ -1263,8 +1364,6 @@
   .finish-row .go {
     margin-top: 0;
   }
-  /* Armed: inverted rather than recoloured, since the button is already the decision colour.
-     The same second-press pattern as deleting an interview. */
   .finish-row .go.armed {
     background: transparent;
     color: var(--signal);
@@ -1274,42 +1373,18 @@
     background: transparent;
     border-color: var(--signal-fill-hover);
   }
-
-  .finish {
-    padding: var(--s-6);
-    border: 1px solid var(--rule-strong);
-    border-top: 4px solid var(--signal);
-    background: var(--bg-raised);
-  }
-
-  @media (max-width: 52rem) {
-    .lede {
-      grid-template-columns: 1fr;
-      gap: var(--s-5);
-    }
-    .source {
-      grid-template-columns: 1fr;
-      gap: var(--s-5);
-    }
-    .col:first-child {
-      border-right: 0;
-      border-bottom: 1px solid var(--rule-strong);
-    }
+  @media (max-width: 60rem) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    aside { position: static; height: auto; }
+    .wave { height: 8rem; }
     .reqs li {
       grid-template-columns: 1fr;
       gap: var(--s-1);
     }
   }
-
   @media (max-width: 40rem) {
-    main {
-      margin: 0;
-      padding: var(--s-6) var(--s-4) var(--s-8);
-      border-width: 0;
-      box-shadow: none;
-    }
     .row {
-      grid-template-columns: 2rem 1fr;
+      grid-template-columns: 2rem minmax(0, 1fr);
       column-gap: var(--s-2);
     }
     .row .at {
@@ -1321,23 +1396,8 @@
       grid-column: 1 / -1;
       margin-top: var(--s-1);
     }
-    .row .ops.cue {
-      grid-column: 1 / -1;
-      justify-content: flex-start;
-      margin-top: var(--s-1);
-    }
     .add {
       padding-left: 0;
-    }
-    .row {
-      grid-template-columns: 2rem minmax(0, 1fr);
-    }
-    .masthead {
-      flex-direction: column;
-      align-items: flex-start;
-    }
-    .finish {
-      padding: var(--s-5) var(--s-4);
     }
   }
 </style>

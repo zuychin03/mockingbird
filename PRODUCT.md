@@ -84,7 +84,7 @@ Constraints that shape the interface:
 
 ## Brand Commitments
 
-The name is Mockingbird. Red is the confirmed primary colour, chosen by the user.
+Mockingbird uses the Signal palette defined in [DESIGN.md](DESIGN.md). Warm paper and plum frame planning and review. The interview uses a dark studio with coral controls. Crimson remains the primary action colour on paper.
 
 The voice of the product is the voice of a competent, courteous interviewer: neutral, never
 flattering, never harsh. The interviewer thanks a candidate for the act of explaining and

@@ -314,7 +314,7 @@ def test_about_lists_the_asked_questions_the_model_wrote_with_their_duties():
     from app import report
     got = report.about(described("t1")[1])
     assert got == {"field": "data_analytics", "field_label": "Data analytics", "measured": None,
-                   "job_description": True,
+                   "job_description": True, "library": None,
                    "generated": [{"question_id": "p1.1", "question": WRITTEN, "duty": DUTY}]}
     plain = report.about(SESSION)
     assert plain["field"] == "software" and not plain["job_description"]

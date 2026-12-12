@@ -171,9 +171,28 @@ def add_from_bank(draft: Draft, phase_id: str, question_id: str) -> Draft:
         raise KeyError("no bank question %r" % question_id)
     q = found[0]
     if not q.askable:
-        raise ValueError("%r is a proposal. Approve it first: a plan may only hold text a "
-                         "person wrote or a person approved." % question_id)
+        raise ValueError("%r is a proposal. %s" % (question_id, NOT_ASKABLE))
     return add(draft, phase_id, q.text)
+
+
+NOT_ASKABLE = "Approve it first: a plan may only hold text a person wrote or a person approved."
+
+
+def bank_for_round(draft: Draft, phase_id: str) -> list[dict]:
+    """The bank questions round `phase_id` could hold (V1.3 P4): its shape and one of its
+    competencies, as assembly picks spares. One that is not askable says why, so the page lists
+    it without letting it in."""
+    _editable(draft, phase_id)
+    want = bank_mod.plan_shapes(draft.plan)[phase_id]
+    mine = {c for c, p in draft.bank.phase_affinity.items() if p == phase_id}
+    asked = {q.lower() for q in draft.all_questions}
+    return [{"id": q.id, "text": q.text,
+             "competencies": [c for c in q.competencies if c in mine],
+             "level": q.min_level, "source": q.source, "askable": q.askable,
+             "in_plan": q.text.lower() in asked,
+             "reason": None if q.askable else NOT_ASKABLE}
+            for q in draft.bank.questions
+            if q.shape == want and mine.intersection(q.competencies)]
 
 
 def approve(draft: Draft, question_id: str) -> Draft:
@@ -195,6 +214,15 @@ def slot_row(draft: Draft, n: int) -> dict:
     return rows[n]
 
 
+def replaceable_row(draft: Draft, n: int) -> dict:
+    """Slot `n`, unless the library froze it (V1.3 D13): every reuse asks the reviewed set."""
+    row = slot_row(draft, n)
+    if row.get("frozen"):
+        raise ValueError("this question was saved to the library as written, so it is not "
+                         "replaced: edit it or delete it instead")
+    return row
+
+
 def _slot(plan: dict, row: dict) -> tuple[list[str], int]:
     for ph in plan["phases"]:
         if ph["id"] == row["phase"] and row["text"] in ph.get("questions", []):
@@ -204,7 +232,7 @@ def _slot(plan: dict, row: dict) -> tuple[list[str], int]:
 
 def use_bank(draft: Draft, n: int) -> Draft:
     """Put slot `n`'s bank question back, and the slot is no longer generated."""
-    slot_row(draft, n)
+    replaceable_row(draft, n)
     plan = _copy(draft)
     row = plan["generated"][n]
     questions, i = _slot(plan, row)
@@ -217,7 +245,7 @@ def use_bank(draft: Draft, n: int) -> Draft:
 
 def replace_generated(draft: Draft, n: int, g: Generated, model: str | None) -> Draft:
     """Slot `n` takes another question for its duty, or keeps its own when none passed."""
-    slot_row(draft, n)
+    replaceable_row(draft, n)
     if not g.kept:
         raise ValueError("no new question passed the checks (%s), so the slot keeps its "
                          "question" % planner.fell_back_because(g))
@@ -251,15 +279,30 @@ def keep_generated(draft: Draft, n: int, local_path: str | Path | None = None) -
     return _revalidated(draft, plan, bank=b)
 
 
-def save(draft: Draft, plan_path: str | Path, local_path: str | Path | None = None) -> None:
-    """Write the reviewed plan, and the draft's generated questions to the local bank file if
-    approvals happened (V1.2_PLAN D12: the shipped bank is never written). The plan
-    round-trips through its validator first, so an unusable file is never written."""
+def reviewed_plan(draft: Draft) -> dict:
+    """The plan as it is saved, here or to the library: with a note when it was edited by hand."""
     plan = _copy(draft)
     if draft.edited_from:
         plan["notes"] = (plan.get("notes", "") + " Reviewed by hand: %d question(s) edited."
                          % len(draft.edited_from)).strip()
-    text = json.dumps(plan, indent=2, ensure_ascii=False) + "\n"
+    return plan
+
+
+def linked(draft: Draft, link: dict | None) -> Draft:
+    """The draft with its link to a library plan set, renamed or dropped (V1.3 D12)."""
+    plan = _copy(draft)
+    if link is None:
+        plan.pop("library", None)
+    else:
+        plan["library"] = {"id": link["id"], "name": link["name"]}
+    return replace(draft, plan=plan)
+
+
+def save(draft: Draft, plan_path: str | Path, local_path: str | Path | None = None) -> None:
+    """Write the reviewed plan, and the draft's generated questions to the local bank file if
+    approvals happened (V1.2_PLAN D12: the shipped bank is never written). The plan
+    round-trips through its validator first, so an unusable file is never written."""
+    text = json.dumps(reviewed_plan(draft), indent=2, ensure_ascii=False) + "\n"
     tmp = Path(plan_path).with_suffix(".tmp")
     tmp.write_text(text, encoding="utf-8", newline="\n")
     sess.load_plan(tmp)

@@ -38,6 +38,18 @@ TEXT_PAIRS = [
     ("studio signal", "tally-lit", "studio-800"),
     ("studio signal on raised", "tally-lit", "studio-750"),
     ("studio pending", "cue", "studio-800"),
+    ("document action", "paper-000", "tally-ink"),
+    ("document action hover", "paper-000", "tally-ink-deep"),
+    ("document faint on blush", "ink-400", "paper-200"),
+    ("quoted evidence", "review-quote", "paper-200"),
+    ("proposal", "cue-ink", "cue-paper"),
+    ("studio action", "tally-dark", "tally-fill"),
+    ("studio action hover", "tally-dark", "tally-brighter"),
+    ("plum body", "plum-ink", "plum"),
+    ("plum secondary", "plum-quiet", "plum"),
+    ("plum field", "plum-ink", "plum-raised"),
+    ("plum action", "plum-action-ink", "plum-action"),
+    ("plum link", "plum-action", "plum"),
 ]
 
 MIN = 4.5

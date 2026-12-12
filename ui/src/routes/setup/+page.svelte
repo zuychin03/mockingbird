@@ -75,188 +75,127 @@
   });
 </script>
 
-<main>
-  <span class="sheet-id num" aria-hidden="true">SETUP MB-00</span>
-  <div class="lede">
-    <div>
-      <h1>Set up Mockingbird</h1>
-      <p>
-        Choose where the interviewer runs. Nothing is downloaded until you choose, and you can
-        change it later in Settings.
-      </p>
-    </div>
-    <div class="archive-note">
-      {#if view}
-        <span class="num">{gpu ? 'GPU FOUND' : 'NO NVIDIA GPU'}</span>
-        <p>
+<main class="workspace">
+  <aside class="workspace-rail" data-surface="plum">
+    <h1>Set up Mockingbird</h1>
+    <p class="rail-meta">You can change this later in Settings.</p>
+    {#if view}
+      <div class="rail-end">
+        <h2>{gpu ? gpu.name : 'No NVIDIA GPU'}</h2>
+        <p class="rail-meta">
           {#if gpu}
-            {gpu.name}, {(gpu.memory_mib / 1024).toFixed(0)} GB.
-            {view.hardware.can_run_local ? 'Enough to run the interviewer here.' : 'Not enough for the interviewer, which needs 6 GB.'}
+            {(gpu.memory_mib / 1024).toFixed(0)} GB · {view.hardware.can_run_local ? 'Local mode available' : 'Local mode requires 6 GB'}
           {:else}
-            {view.hardware.forced_cpu ? 'Treated as having none, for testing.' : 'The interviewer will need a cloud provider.'}
+            {view.hardware.forced_cpu ? 'CPU test mode' : 'Cloud provider required'}
           {/if}
         </p>
-      {/if}
-    </div>
-  </div>
+      </div>
+    {/if}
+  </aside>
+  <div class="workspace-main">
+    <Problem {problem} onretry={load} />
 
-  <Problem {problem} onretry={load} />
-
-  {#if view && !view.managed}
-    <section>
-      <h2>Running from source</h2>
-      <p class="note">
-        This copy was started by hand, so it fetches and starts nothing itself. Fetch the models
-        with <code>python -m app.download</code> and start them with
-        <code>python -m app.servers</code>; cloud mode is chosen in <a href="/settings">Settings</a>.
-      </p>
-    </section>
-  {:else if choosing}
-    <section aria-labelledby="where">
-      <h2 id="where">Where the interviewer runs</h2>
-      <fieldset class="choice">
-        <legend class="sr">Where the interviewer runs</legend>
-        <label class:on={mode === 'local'} class:off={!view.hardware.can_run_local}>
-          <input type="radio" name="mode" value="local" bind:group={mode}
-            disabled={!view.hardware.can_run_local} />
-          <span>
-            <strong>On this computer</strong>
-            <small>Qwen3-4B and the voice on your NVIDIA GPU. Private and free; nothing you say
-              leaves this computer. Downloads {size(view.sizes.local)} once.</small>
-            {#if !view.hardware.can_run_local}
-              <small class="why">Needs an NVIDIA GPU with 6 GB of memory.</small>
-            {/if}
-          </span>
-        </label>
-        <label class:on={mode === 'cloud'}>
-          <input type="radio" name="mode" value="cloud" bind:group={mode} />
-          <span>
-            <strong>In the cloud</strong>
-            <small>A provider you choose, with your own API key; Groq's free tier works. The text
-              of each interview is sent to it to be read, and your recordings stay here.</small>
-          </span>
-        </label>
-      </fieldset>
-
-      {#if mode === 'cloud'}
-        <fieldset class="choice sub">
-          <legend>Your answers</legend>
-          <label class:on={hearing}>
-            <input type="radio" name="hearing" checked={hearing} onchange={() => (hearing = true)} />
+    {#if view && !view.managed}
+      <section>
+        <h2>Running from source</h2>
+        <p class="note">
+          Download models with <code>python -m app.download</code> and start them with
+          <code>python -m app.servers</code>. Choose cloud mode in <a href="/settings">Settings</a>.
+        </p>
+      </section>
+    {:else if choosing}
+      <section aria-labelledby="where">
+        <h2 id="where">Interviewer</h2>
+        <fieldset class="choice">
+          <legend class="sr">Where the interviewer runs</legend>
+          <label class:on={mode === 'local'} class:off={!view.hardware.can_run_local}>
+            <input type="radio" name="mode" value="local" bind:group={mode}
+              disabled={!view.hardware.can_run_local} />
             <span>
-              <strong>Speak them</strong>
-              <small>{gpu && gpu.memory_mib >= 3000
-                ? `Recognised on your GPU, which also speaks the questions. Downloads ${size(view.sizes.cloud_spoken)}.`
-                : `Recognised on this computer's processor. Downloads ${size(view.sizes.cloud_spoken)}, then a short check decides whether it is fast enough; if not, answers are typed.`}</small>
+              <strong>On this computer</strong>
+              <small>Private · Qwen3-4B and voice on your GPU · {size(view.sizes.local)} download</small>
+              {#if !view.hardware.can_run_local}
+                <small class="why">Needs an NVIDIA GPU with 6 GB of memory.</small>
+              {/if}
             </span>
           </label>
-          <label class:on={!hearing}>
-            <input type="radio" name="hearing" checked={!hearing} onchange={() => (hearing = false)} />
+          <label class:on={mode === 'cloud'}>
+            <input type="radio" name="mode" value="cloud" bind:group={mode} />
             <span>
-              <strong>Type them</strong>
-              <small>Downloads {size(view.sizes.cloud_typed)}.</small>
+              <strong>In the cloud</strong>
+              <small>Your provider receives interview text. Recordings stay here. Requires an API key.</small>
             </span>
           </label>
         </fieldset>
-      {/if}
 
-      <div class="actions">
-        <button class="go" disabled={busy || !mode} onclick={choose}>Set up</button>
-      </div>
-    </section>
-  {:else if view}
-    <section aria-live="polite">
-      <h2>{view.settings?.mode === 'cloud' ? 'Getting cloud mode ready' : 'Getting ready'}</h2>
-      <p class="phase" class:failed={phase === 'failed'}>{PHASES[phase] ?? 'Waiting.'}</p>
-
-      {#if status.items.length}
-        <ul class="items">
-          {#each status.items as item (item.name)}
-            <li class={item.state}>
-              <span class="name">{item.name}</span>
-              <span class="num amount">{item.state === 'done' ? 'done' : item.state === 'failed' ? 'failed' : `${size(item.got)} of ${size(item.size)}`}</span>
-              <span class="bar"><span style="--p: {item.size ? item.got / item.size : 0}"></span></span>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-
-      {#if status.error}<p class="error">{status.error}</p>{/if}
-      {#each status.warnings as w}<p class="note">{w}</p>{/each}
-
-      {#if phase === 'ready'}
-        {#if status.hearing_speed !== null && status.hearing_speed !== undefined}
-          <p class="note">
-            This computer recognised speech at {status.hearing_speed.toFixed(1)}x real time:
-            {status.hearing_speed >= 1.5 ? 'fast enough to speak your answers.' : 'too slow for spoken answers, so they are typed.'}
-          </p>
+        {#if mode === 'cloud'}
+          <fieldset class="choice sub">
+            <legend>Your answers</legend>
+            <label class:on={hearing}>
+              <input type="radio" name="hearing" checked={hearing} onchange={() => (hearing = true)} />
+              <span>
+                <strong>Speak them</strong>
+                <small>{gpu && gpu.memory_mib >= 3000
+                  ? `Voice on your GPU · ${size(view.sizes.cloud_spoken)} download`
+                  : `Voice on your CPU · ${size(view.sizes.cloud_spoken)} download. Falls back to typing if the speed check fails.`}</small>
+              </span>
+            </label>
+            <label class:on={!hearing}>
+              <input type="radio" name="hearing" checked={!hearing} onchange={() => (hearing = false)} />
+              <span>
+                <strong>Type them</strong>
+                <small>Downloads {size(view.sizes.cloud_typed)}.</small>
+              </span>
+            </label>
+          </fieldset>
         {/if}
+
         <div class="actions">
-          {#if view.settings?.mode === 'cloud'}
-            <a class="go" href="/settings">Next: your provider and API key</a>
-          {:else}
-            <a class="go" href="/">Plan an interview</a>
-          {/if}
+          <button class="go" disabled={busy || !mode} onclick={choose}>Set up</button>
         </div>
-      {/if}
-    </section>
-  {/if}
+      </section>
+    {:else if view}
+      <section aria-live="polite">
+        <h2>{view.settings?.mode === 'cloud' ? 'Getting cloud mode ready' : 'Getting ready'}</h2>
+        <p class="phase" class:failed={phase === 'failed'}>{PHASES[phase] ?? 'Waiting.'}</p>
+
+        {#if status.items.length}
+          <ul class="items">
+            {#each status.items as item (item.name)}
+              <li class={item.state}>
+                <span class="name">{item.name}</span>
+                <span class="num amount">{item.state === 'done' ? 'done' : item.state === 'failed' ? 'failed' : `${size(item.got)} of ${size(item.size)}`}</span>
+                <span class="bar"><span style="--p: {item.size ? item.got / item.size : 0}"></span></span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+
+        {#if status.error}<p class="error">{status.error}</p>{/if}
+        {#each status.warnings as w}<p class="note">{w}</p>{/each}
+
+        {#if phase === 'ready'}
+          {#if status.hearing_speed !== null && status.hearing_speed !== undefined}
+            <p class="note">
+              Speech recognition · {status.hearing_speed.toFixed(1)}× real time · {status.hearing_speed >= 1.5 ? 'Voice enabled' : 'Typing only'}
+            </p>
+          {/if}
+          <div class="actions">
+            {#if view.settings?.mode === 'cloud'}
+              <a class="go" href="/settings">Set up your provider</a>
+            {:else}
+              <a class="go" href="/">Plan an interview</a>
+            {/if}
+          </div>
+        {/if}
+      </section>
+    {/if}
+  </div>
 </main>
 
 <style>
-  main {
-    position: relative;
-    max-width: calc(var(--page) - 4rem);
-    margin: var(--s-7) auto var(--s-8);
-    padding: var(--s-7) var(--s-5) var(--s-8);
-    background: color-mix(in srgb, var(--bg-raised) 97%, transparent);
-    border: 1px solid var(--rule-strong);
-    box-shadow: var(--shadow);
-  }
-  .sheet-id {
-    position: absolute;
-    top: var(--s-3);
-    right: var(--s-4);
-    color: var(--fg-faint);
-    font-size: 0.6rem;
-    letter-spacing: 0.08em;
-  }
-  .lede {
-    display: grid;
-    grid-template-columns: minmax(0, 1.5fr) minmax(15rem, 0.7fr);
-    gap: var(--s-7);
-    align-items: end;
-    padding: var(--s-5) 0 var(--s-6);
-    margin-bottom: var(--s-6);
-    border-bottom: 2px solid var(--fg);
-  }
-  .lede h1 {
-    font-size: var(--step-4);
-  }
-  .lede p {
-    color: var(--fg-quiet);
-    margin-top: var(--s-3);
-    max-width: var(--measure);
-  }
-  .archive-note {
-    padding-top: var(--s-3);
-    border-top: 1px solid var(--rule-strong);
-  }
-  .archive-note span {
-    display: block;
-    color: var(--fg-quiet);
-    font-size: var(--step--2);
-    letter-spacing: 0.08em;
-    margin-bottom: var(--s-2);
-  }
-  .archive-note p {
-    font-size: var(--step--1);
-    color: var(--fg-quiet);
-  }
-  section h2 {
-    font-size: var(--step-2);
-    margin-bottom: var(--s-4);
-  }
+  .rail-end h2 { margin-bottom: .75rem; font-size: 1.125rem; }
+  section h2 { font-size: clamp(1.65rem, 2.3vw, 3rem); margin: .5rem 0 1.5rem; }
   .note {
     color: var(--fg-quiet);
     font-size: var(--step--1);
@@ -306,7 +245,7 @@
     cursor: pointer;
   }
   .choice label.on {
-    border-color: var(--fg-quiet);
+    border-color: var(--signal);
     background: var(--bg-sunk);
   }
   .choice label.off {
@@ -430,16 +369,4 @@
     cursor: not-allowed;
   }
 
-  @media (max-width: 40rem) {
-    main {
-      margin: 0;
-      padding: var(--s-6) var(--s-4) var(--s-7);
-      border-width: 0;
-      box-shadow: none;
-    }
-    .lede {
-      grid-template-columns: 1fr;
-      gap: var(--s-4);
-    }
-  }
 </style>
