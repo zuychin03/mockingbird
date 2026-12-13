@@ -110,8 +110,10 @@
   @media (max-width: 57rem) {
     header { display: flex; flex-wrap: wrap; gap: 0; padding-top: 5px; }
     .brand-mark { width: 32px; }
-    nav { order: 3; width: 100%; justify-content: center; overflow-x: auto; }
+    /* overflow-x alone makes overflow-y auto too, and the underline's -1px then scrolls. */
+    nav { order: 3; width: 100%; justify-content: center; overflow-x: auto; overflow-y: hidden; }
     nav a { flex: 1; min-height: 45px; padding-inline: 6px; font-size: .8125rem; }
+    nav a[aria-current]::after { bottom: 0; }
     .running .status { margin-left: auto; }
   }
   @media (max-width: 30rem) {
