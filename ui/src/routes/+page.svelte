@@ -1,11 +1,12 @@
 <script>
   import ActionMenu from '$lib/ActionMenu.svelte';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Dropdown from '$lib/Dropdown.svelte';
   import Hint from '$lib/Hint.svelte';
   import Icon from '$lib/Icon.svelte';
   import SignalWave from '$lib/SignalWave.svelte';
-  import { goto } from '$app/navigation';
+  import { beforeNavigate, goto } from '$app/navigation';
+  import { live } from '$lib/live.svelte.js';
 
   import Problem from '$lib/Problem.svelte';
   import { refused, unreachable } from '$lib/problem.js';
@@ -127,6 +128,7 @@
   }
 
   async function shelve(mode) {
+    if (!(await flushNotes())) return;
     const got = await send('/api/library', { name: shelving.name, mode });
     if (!got) return;
     show(got);
@@ -136,6 +138,109 @@
         : `Saved to the library as ${got.library.name}.`;
     shelving = null;
   }
+
+  // Role notes (V1.3 P5): the box keeps its own text and saves it on request. It follows the
+  // server's notes only while it holds no edits of its own.
+  let notesText = $state('');
+  let notesBase = '';
+  let notesNote = $state('');
+  let notesPicker = $state(null);
+  let notesDrop = $state(false);
+  const tidyNotes = (t) => t.replace(/\r\n?/g, '\n').trim();
+  const notesWords = $derived(tidyNotes(notesText) ? tidyNotes(notesText).split(/\s+/).length : 0);
+  const notesCap = $derived(plan?.notes_cap ?? { words: 1000, chars: 12000 });
+  const notesOver = $derived(
+    notesWords > notesCap.words || tidyNotes(notesText).length > notesCap.chars
+  );
+  const notesDirty = $derived(!!plan && tidyNotes(notesText) !== (plan.role_notes ?? ''));
+
+  $effect(() => {
+    const server = plan?.role_notes ?? '';
+    untrack(() => {
+      if (tidyNotes(notesText) === notesBase) notesText = server;
+      notesBase = server;
+    });
+  });
+
+  async function saveNotes() {
+    notesRefused = false;
+    const got = await send('/api/plan/notes', { text: notesText }, 'PUT');
+    if (!got) return false;
+    plan = got;
+    notesText = got.role_notes ?? '';
+    saved = false;
+    notesNote = got.role_notes ? 'Notes saved.' : 'Notes removed.';
+    return true;
+  }
+
+  // Saving or starting the plan keeps the notes as they are in the box.
+  const flushNotes = () => (notesDirty ? saveNotes() : true);
+
+  // A file that can't be read is answered beside the box, where the user is looking, not in
+  // the page's problem banner, whose "Try again" reloads the plan.
+  let notesRefused = $state(false);
+  const sentence = (t) => (t ? t[0].toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? '' : '.') : '');
+
+  async function addNotesFile(file) {
+    if (!file || busy) return;
+    notesNote = '';
+    notesRefused = false;
+    busy = true;
+    let got = null;
+    try {
+      const res = await fetch(`/api/notes/extract?name=${encodeURIComponent(file.name)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream' },
+        body: await file.arrayBuffer()
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok) got = body;
+      else notesNote = sentence(typeof body.detail === 'string' ? body.detail : `That file couldn't be read (${res.status})`);
+    } catch {
+      notesNote = "Mockingbird couldn't be reached, so the file wasn't read.";
+    } finally {
+      busy = false;
+    }
+    if (!got) {
+      notesRefused = true;
+      return;
+    }
+    const before = notesText.trimEnd();
+    // Its own heading, so text added below a "[cannot answer]" section is not declined with it.
+    const heading = `# From ${file.name.replace(/\.[^.]+$/, '')}`;
+    notesText = before ? `${before}\n\n${heading}\n\n${got.text}` : got.text;
+    notesNote = `Added ${got.words.toLocaleString()} ${got.words === 1 ? 'word' : 'words'} from ${file.name}. Check them, then save.`;
+  }
+
+  function pickNotesFile(e) {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
+    addNotesFile(file);
+  }
+
+  function dropNotesFile(e) {
+    e.preventDefault();
+    notesDrop = false;
+    addNotesFile(e.dataTransfer?.files?.[0]);
+  }
+
+  beforeNavigate(({ cancel, willUnload }) => {
+    if (!notesDirty) return;
+    // A reload or closing the tab gets the browser's own prompt from `beforeunload`.
+    if (willUnload) return;
+    if (!confirm('Your role notes have changes that are not saved. Leave without saving them?')) {
+      cancel();
+    }
+  });
+
+  $effect(() => {
+    const warn = (e) => {
+      if (notesDirty) e.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  });
 
   const fieldOptions = $derived(fieldList.map(f => ({ value: f.id, label: f.label })));
   const fieldLabel = (id) => fieldList.find((f) => f.id === id)?.label ?? id;
@@ -231,6 +336,7 @@
     // button loses focus, and the blur used to disarm it -- so every second press arrived as a
     // first one and armed it again.
     const confirmed = leaving !== null;
+    if (!(await flushNotes())) return;
     // This endpoint answers with a receipt, not a plan. Assigning it to `plan` threw on the
     // next read of `plan.gaps` and froze the page mid-render.
     const got = await send('/api/plan/save', { path: PLAN_PATH });
@@ -681,6 +787,75 @@
             {/if}
           {/each}
         </ol>
+      </section>
+
+      <section
+        class="block notes"
+        class:dropping={notesDrop}
+        aria-labelledby="notes-title"
+        ondragover={(e) => {
+          if (e.dataTransfer?.types?.includes('Files')) {
+            e.preventDefault();
+            notesDrop = true;
+          }
+        }}
+        ondragleave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) notesDrop = false;
+        }}
+        ondrop={dropNotesFile}
+      >
+        <div class="order-head">
+          <h2 id="notes-title">Role notes
+            <Hint label="How to write role notes">
+              Start a section with a heading line, such as “# The team”. End a heading with
+              [cannot answer] for things the interviewer should decline, such as
+              “## Salary [cannot answer]”.
+            </Hint>
+          </h2>
+          <button class="quiet-action" disabled={busy} onclick={() => notesPicker?.click()}>
+            <Icon name="add" /> Add a file
+          </button>
+          <input
+            bind:this={notesPicker}
+            type="file"
+            accept=".pdf,.docx,.txt,.md,.markdown"
+            class="picker"
+            tabindex="-1"
+            aria-hidden="true"
+            onchange={pickNotesFile}
+          />
+        </div>
+        <p class="note lead">
+          What you know about the job. When you ask about the role at the end of the interview,
+          the interviewer answers by quoting these notes, and declines what they don't cover.
+        </p>
+        <textarea
+          id="role-notes"
+          aria-label="Role notes"
+          bind:value={notesText}
+          rows="8"
+          placeholder={'# The team\nFive engineers build the payments API.\n\n## Salary [cannot answer]'}
+          aria-describedby="notes-count"
+        ></textarea>
+        <div class="notes-row">
+          <span id="notes-count" class="count" class:over={notesOver}>
+            {notesWords.toLocaleString()} of {notesCap.words.toLocaleString()} words{#if notesOver}. Shorten them to save{/if}
+          </span>
+          <button class="go small" disabled={busy || !notesDirty || notesOver} onclick={saveNotes}>
+            Save notes
+          </button>
+        </div>
+        {#if notesNote}
+          <p class="note" class:warn={notesRefused} role={notesRefused ? 'alert' : 'status'}>{notesNote}</p>
+        {:else}
+          <p class="note">Add a PDF, a Word .docx or a text file, or drop one here.</p>
+        {/if}
+        {#if live.mode === 'cloud'}
+          <p class="note">
+            In cloud mode the notes go to your provider when you ask about the job. Recordings stay
+            on this computer.
+          </p>
+        {/if}
       </section>
 
       {#if plan.spec}
@@ -1135,6 +1310,42 @@
     border-color: var(--pending);
     border-style: solid;
   }
+
+  .notes textarea {
+    width: 100%;
+    min-height: 12rem;
+    resize: vertical;
+    font: var(--step--1) / 1.55 var(--font-prose);
+  }
+  .notes.dropping textarea {
+    outline: 2px dashed var(--signal);
+    outline-offset: 2px;
+  }
+  .notes .lead { margin: 0 0 var(--s-3); }
+  .notes-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-3);
+    margin-top: var(--s-2);
+  }
+  .count {
+    font-family: var(--font-structure);
+    font-size: var(--step--1);
+    color: var(--fg-quiet);
+    font-variant-numeric: tabular-nums;
+  }
+  .count.over, .notes .note.warn { color: var(--signal); }
+  .quiet-action {
+    display: inline-flex;
+    align-items: center;
+    gap: .6rem;
+    border: none;
+    background: none;
+    color: var(--signal);
+    font: 500 .875rem var(--font-prose);
+  }
+  .picker { display: none; }
 
   .order-head {
     display: flex;

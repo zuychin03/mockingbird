@@ -8,3 +8,5 @@
 *.gguf binary
 *.onnx binary
 *.wav binary
+*.pdf binary
+*.docx binary

@@ -632,6 +632,7 @@
                 <div class="line them">
                   <span class="who">Interviewer</span>
                   <p>{line.text}</p>
+                  {#if line.source}<p class="from">Quoting {line.source}</p>{/if}
                 </div>
               {/if}
             {/each}
@@ -919,7 +920,7 @@
     font-family: var(--font-structure);
     font-weight: 600;
   }
-  .line.q .from {
+  .line.q .from, .line.them .from {
     margin-top: var(--s-1);
     color: var(--fg-faint);
     font-size: var(--step--1);

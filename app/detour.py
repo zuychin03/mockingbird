@@ -231,9 +231,24 @@ def _split(doc: str, text: str, window: bool = False) -> list[Passage]:
         if not stripped:
             flush()
             continue
-        buf.append(stripped)
+        buf.append(_item(stripped))
     flush()
     return out
+
+
+# A Markdown or Word list item: "- ", "* ", "• ", "1. ", "2) ".
+_LIST = re.compile(r"^(?:[-*\u2022\u2013]|\d{1,2}[.)])\s+")
+
+
+def _item(line: str) -> str:
+    """A list item without its marker, ended as a sentence. The passage's own sentences are what
+    gets spoken, so "- Hybrid: three days in the office." reached the voice dash and all, and
+    "- Python" and "- Go" ran together as "Python Go"."""
+    m = _LIST.match(line)
+    if not m:
+        return line
+    text = line[m.end():].strip()
+    return text if not text or text[-1] in ".!?:;," else text + "."
 
 
 def _plan_passages(plan: dict) -> list[Passage]:
@@ -376,14 +391,15 @@ async def answer(provider: Provider, question: str,
     decline. A declined answer the corpus could have given costs one "I can't answer"; a
     composed one that is wrong costs a candidate a false fact about their own recordings.
 
-    Role notes, when the plan has them, are read whole first (D22). When they give nothing, the
-    plan and the policy document are read whole (D23), unless the question lands on a
-    `[cannot answer]` section: that is the one job keyword matching keeps.
+    Role notes, when the plan has them, are read whole first (D22); a question asking how much
+    money is answered from them only by sentences with an amount in them (`asks_amount`). When
+    they give nothing, the plan and the policy document are read whole (D23), unless the question
+    lands on a `[cannot answer]` section: that is the one job keyword matching keeps.
     """
     notes = [p for p in passages if p.doc == NOTES_DOC and not p.decline]
     if notes:
         got = await _read_whole(provider, NOTES_SYSTEM, NOTES_DOC, question, notes)
-        if got:
+        if got and not (asks_amount(question) and not _AMOUNT.search(got[0])):
             return got
 
     rest = [p for p in passages if p.doc != NOTES_DOC]
@@ -403,6 +419,27 @@ async def answer(provider: Provider, question: str,
     if not shown:
         return None
     return await _read_whole(provider, ABOUT_SYSTEM, POLICY_DOC, question, shown)
+
+
+_PAY = (r"salary|salaries|pay|paid|wage|wages|remuneration|compensation|package|bonus|budget"
+        r"|allowance|rate|range")
+_ASKS_AMOUNT = re.compile(
+    r"\bhow much\b.*\b(?:%s|cost|costs|spend|put towards|contribute|reimburse)\b"
+    r"|\bwhat(?:'s| is| are| does| would| will)\b.*\b(?:%s)\b" % (_PAY, _PAY), re.I)
+_AMOUNT = re.compile(r"\d|[$\u00a3\u20ac]")
+
+
+def asks_amount(question: str) -> bool:
+    """Whether a question asks how much money: the pay, a budget, an allowance.
+
+    NOTES_SYSTEM already says an amount asked and not given is an empty quote, and the local
+    model does not always keep to it: "What is the salary?" got "Salary packaging and an employee
+    share plan." from an Edge-printed job pack (13/12), and "How much is the learning budget each
+    year?" got "...a learning budget and two days a year..." in the 03/12 dev run. Both are real
+    sentences, so the quote check passes them; the amount is the part that can be checked.
+    "What's the pay like?" asks for a description, so it is left to the model. On the 74 dev
+    questions this matches 6, all ones the notes cannot answer."""
+    return bool(_ASKS_AMOUNT.search(question)) and not re.search(r"\blike\b", question, re.I)
 
 
 async def _quote(provider: Provider, system: str, label: str, text: str, question: str) -> str:

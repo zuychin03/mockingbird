@@ -111,6 +111,7 @@
               <h3>{line.kind === 'answer' ? 'You' : 'Interviewer'}</h3>
               <p>{line.corrected ?? line.text}</p>
               {#if line.corrected}<p>Originally heard · {line.text}</p>{/if}
+              {#if line.source}<p class="source">Quoting {line.source}</p>{/if}
               {#if line.audio}<AnswerClip src="/api/sessions/{sessionId}/audio/{line.audio}" />{/if}
             </div>
           {:else}
@@ -187,6 +188,7 @@
   .reading p, .line p { margin-top: .6rem; font-size: .9375rem; }
   .reading h3, .line h3 { font: 600 .9375rem var(--font-prose); letter-spacing: 0; }
   .line { max-width: var(--measure); margin: 1rem 0 1.5rem; }
+  .line .source { margin-top: .35rem; font-size: .8125rem; color: var(--fg-faint); }
   .correct { color: var(--signal); margin-top: 1rem; }
   @media (max-width: 55rem) {
     .reading { grid-template-columns: minmax(0, 1fr); }

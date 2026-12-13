@@ -67,6 +67,15 @@ def test_only_the_dialogue_leaves_the_decision_record():
     assert not keys & {"act", "ok", "guards", "ask", "heard"}
 
 
+def test_a_closing_reply_names_the_document_it_quoted():
+    closing = dict(_turn(3, "closing.1", "Any questions?", "Who would I report to?",
+                         "You would report to Priya."),
+                   guards=["detour-answered", "detour-source:your notes, The team"])
+    got = transcript.lines(SESSION, TURNS + [closing])
+    assert got[-1]["kind"] == "reply" and got[-1]["source"] == "your notes, The team"
+    assert all(x.get("source") is None for x in got[:-1])
+
+
 def test_a_written_question_carries_its_duty():
     got = transcript.lines(SESSION, TURNS)
     assert got[0]["duty"] == DUTY and got[5]["duty"] is None

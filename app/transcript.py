@@ -4,7 +4,8 @@ One reader for History's Transcript view and the HTML export's "what was said", 
 cannot disagree. Nothing new is captured: a turn already holds its question, the answer, what
 the interviewer said back, the phase, the time and the recording. Only the dialogue is read.
 `act`, `ok`, the guards and `ask` (the candidate's own question as the model copied it) are the
-decision record and stay out, as they do in the live view.
+decision record and stay out, as they do in the live view. The one exception is the document a
+closing reply quoted, which a reader needs to tell a quote from the interviewer's own words.
 """
 
 from __future__ import annotations
@@ -27,6 +28,13 @@ def _recording(turn: dict, session_dir: Path | None) -> str | None:
     if not name or session_dir is None or not (session_dir / "audio" / name).is_file():
         return None
     return name
+
+
+def _source(turn: dict) -> str | None:
+    """The document and heading a closing reply quoted (V1.3 P5), as the runner recorded it:
+    "your notes, The team". None for anything the interviewer said of its own."""
+    return next((g.split(":", 1)[1] for g in turn.get("guards") or []
+                 if isinstance(g, str) and g.startswith("detour-source:")), None)
 
 
 def lines(session: dict, turns: list[dict], record: dict | None = None,
@@ -65,5 +73,5 @@ def lines(session: dict, turns: list[dict], record: dict | None = None,
                         "audio": _recording(t, session_dir)})
         if (t.get("say") or "").strip():
             out.append({"who": "interviewer", "kind": "reply", "question_id": qid,
-                        "text": t["say"]})
+                        "text": t["say"], "source": _source(t)})
     return out

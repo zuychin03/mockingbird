@@ -1212,6 +1212,18 @@ def test_the_switch_rereads_the_description_as_another_field(client, planning):
     assert "analytics_experience" in after["editable"]
 
 
+def test_the_switch_keeps_the_role_notes_of_the_same_job(client, planning):
+    assert client.put("/api/plan/notes", json={"text": "Hours: 9 to 5."}).status_code == 200
+    r = client.post("/api/plan/field", json={"field": "data_analytics"})
+    assert r.status_code == 200, r.text
+    assert r.json()["role_notes"] == "Hours: 9 to 5."
+    # A new plan starts without notes, even from the same description.
+    import test_plan_description as pd
+    again = client.post("/api/plan/from-description", json={"text": pd.JD})
+    assert again.status_code == 200, again.text
+    assert again.json()["role_notes"] is None
+
+
 def test_a_standard_plan_has_no_description_to_switch(client, started):
     r = client.post("/api/plan/field", json={"field": "data_analytics"})
     assert r.status_code == 400 and "no description" in r.json()["detail"]

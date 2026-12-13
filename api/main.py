@@ -32,7 +32,7 @@ from fastapi.staticfiles import StaticFiles
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from api import origin, voice  # noqa: E402
+from api import notes as notes_mod, origin, voice  # noqa: E402
 from app import bank as bank_mod  # noqa: E402
 from app import compare as compare_mod  # noqa: E402
 from app import corrections as corrections_mod  # noqa: E402
@@ -143,6 +143,7 @@ def _state(d: review.Draft) -> dict:
         "detected": d.detected,
         "job_description": d.plan.get("job_description"),
         "role_notes": d.plan.get("role_notes"),
+        "notes_cap": {"words": detour_mod.NOTES_CAP_WORDS, "chars": review.NOTES_CAP_CHARS},
         # {id, name} while the draft came from a library plan (V1.3 D12).
         "library": d.plan.get("library"),
         "generated": [{"n": n, "phase": r["phase"], "text": r["text"], "duty": r["duty"],
@@ -213,9 +214,10 @@ def get_fields() -> list[dict]:
 
 
 async def _plan_description(text: str, minutes: int | None, field_id: str | None,
-                            detected: dict | None) -> dict:
+                            detected: dict | None, notes: str | None = None) -> dict:
     """D13, FR-1, D16 and D10: detection unless a field is named, then the field's read, the
-    bank plan and its generated slots. The switch keeps what detection first read."""
+    bank plan and its generated slots. The switch keeps what detection first read, and the
+    role notes, which describe the same job."""
     p = _guard(prov.current)
     detection = None if detected is None else planner.Detection(
         detected.get("field"), detected.get("evidence", ""), detected.get("reason", ""))
@@ -225,7 +227,8 @@ async def _plan_description(text: str, minutes: int | None, field_id: str | None
                               model=prov.describe(p).get("model"))
     d = done.detection
     seen = None if d is None else {"field": d.field, "evidence": d.evidence, "reason": d.reason}
-    return _state(review.from_assembled(done.assembled, _bank(done.field), done.spec, seen))
+    d = review.from_assembled(done.assembled, _bank(done.field), done.spec, seen)
+    return _state(_guard(review.with_notes, d, notes))
 
 
 @app.post("/api/plan/from-description")
@@ -244,7 +247,8 @@ async def switch_field(field: str = Body(..., embed=True),
     if not jd:
         raise HTTPException(400, "this plan has no description to re-read: a standard plan is "
                                  "chosen by field instead")
-    return await _plan_description(jd["text"], minutes, _field(field), d.detected)
+    return await _plan_description(jd["text"], minutes, _field(field), d.detected,
+                                   d.plan.get("role_notes"))
 
 
 @app.post("/api/plan/from-stock")
@@ -277,6 +281,23 @@ def bank_generated(n: int) -> dict:
 @app.post("/api/plan/generated/{n}/keep")
 def keep_generated(n: int) -> dict:
     return _state(_guard(review.keep_generated, _draft(), n, bank_mod.LOCAL))
+
+
+@app.put("/api/plan/notes")
+def set_notes(text: str = Body(..., embed=True)) -> dict:
+    """V1.3 D7: the role notes, for any plan. Empty text removes them."""
+    return _state(_guard(review.set_notes, _draft(), text))
+
+
+@app.post("/api/notes/extract")
+async def extract_notes(request: Request, name: str) -> dict:
+    """D16: a file's text for the notes box, as the raw body with its name in the query (no
+    multipart package). Nothing is saved: the page puts the text in the box to check first."""
+    if int(request.headers.get("content-length") or 0) > notes_mod.MAX_BYTES:
+        raise HTTPException(400, "that file is larger than %d MB"
+                            % (notes_mod.MAX_BYTES // 1024 // 1024))
+    text = await asyncio.to_thread(_guard, notes_mod.extract, name, await request.body())
+    return {"text": text, "words": len(text.split())}
 
 
 @app.post("/api/plan/{phase_id}/questions")

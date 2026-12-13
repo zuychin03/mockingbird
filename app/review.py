@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import unicodedata
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
@@ -286,6 +288,43 @@ def reviewed_plan(draft: Draft) -> dict:
         plan["notes"] = (plan.get("notes", "") + " Reviewed by hand: %d question(s) edited."
                          % len(draft.edited_from)).strip()
     return plan
+
+
+# The word cap (V1.3 D22) is checked by `sess.check_plan`. This one catches text the word count
+# misses, such as a table pasted from a PDF with no spaces: 1,000 words of English is about 6,500
+# characters.
+NOTES_CAP_CHARS = 12_000
+
+
+_LIGATURE = re.compile("[\ufb00-\ufb06]")
+
+
+def plain_letters(text: str) -> str:
+    """Typeset ligatures as their letters. A PDF set in Calibri gives "\ufb01nance" for "finance",
+    from a file or copied out of a PDF viewer, and a quote has to match the notes letter for
+    letter."""
+    return _LIGATURE.sub(lambda m: unicodedata.normalize("NFKC", m.group()), text)
+
+
+def set_notes(draft: Draft, text: str) -> Draft:
+    """D7: the role notes, written on the plan page for any plan. Empty text removes them."""
+    if not isinstance(text, str):
+        raise ValueError("the role notes must be text")
+    clean = plain_letters(text).replace("\r\n", "\n").replace("\r", "\n").strip()
+    if len(clean) > NOTES_CAP_CHARS:
+        raise ValueError("the role notes are %d characters; the limit is %d"
+                         % (len(clean), NOTES_CAP_CHARS))
+    plan = _copy(draft)
+    if clean:
+        plan["role_notes"] = clean
+    else:
+        plan.pop("role_notes", None)
+    return _revalidated(draft, plan)
+
+
+def with_notes(draft: Draft, notes: str | None) -> Draft:
+    """The draft carrying notes from the plan it replaces, when it is the same job read again."""
+    return draft if not notes else set_notes(draft, notes)
 
 
 def linked(draft: Draft, link: dict | None) -> Draft:

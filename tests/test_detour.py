@@ -505,6 +505,15 @@ def test_headingless_notes_are_split_into_paragraphs():
     assert [p.cite for p in mine] == ["your notes", "your notes"]
 
 
+def test_list_markers_are_dropped_and_each_item_ends_as_a_sentence():
+    mine = _mine(_with_notes("# Working here\n\n- Hybrid: three days in the office.\n"
+                             "- Two days at home\n\n# Stack\n\n* Python\n\u2022 Go\n"
+                             "1. Kubernetes\n2) Postgres,\n-5 degrees in the cool room."))
+    assert [p.text for p in mine] == [
+        "Hybrid: three days in the office. Two days at home.",
+        "Python. Go. Kubernetes. Postgres, -5 degrees in the cool room."]
+
+
 class Calls:
     """A provider that gives each call its own answer, in order, and records the prompts."""
 
@@ -529,6 +538,57 @@ def test_the_notes_are_read_whole_and_first():
     assert system == detour.NOTES_SYSTEM
     assert "## Who you would work with" in user and "## On call" in user
     assert "Nobody is put on call" in user
+
+
+def test_a_list_is_spoken_without_its_markers():
+    notes = "# Working here\n\n- Hybrid: three days in the office.\n- Two days at home"
+    p = Calls("Hybrid: three days in the office. Two days at home.")
+    said, cite = run(detour.answer(p, "Is the role hybrid?", _with_notes(notes)))
+    assert said == "Hybrid: three days in the office. Two days at home."
+    assert cite == "your notes, Working here" and "- " not in p.calls[0][1]
+
+
+BENEFITS = ("# Benefits\n\n- A learning budget of $2,000 a year and two study days\n"
+            "- Salary packaging and an employee share plan\n- On call is paid an allowance")
+
+
+def test_a_pay_question_is_not_answered_by_a_sentence_without_an_amount():
+    """Seen live on 13/12: "What is the salary?" got "Salary packaging and an employee share
+    plan." It is the notes' own sentence, so only the missing amount can catch it."""
+    p = Calls("Salary packaging and an employee share plan.", "")
+    assert run(detour.answer(p, "What is the salary?", _with_notes(BENEFITS))) is None
+
+
+def test_an_amount_asked_for_and_given_is_answered():
+    p = Calls("A learning budget of $2,000 a year and two study days.")
+    said, cite = run(detour.answer(p, "How much is the learning budget?", _with_notes(BENEFITS)))
+    assert said == "A learning budget of $2,000 a year and two study days."
+    assert cite == "your notes, Benefits"
+
+
+def test_a_question_about_pay_that_is_not_an_amount_is_left_to_the_reader():
+    p = Calls("On call is paid an allowance.")
+    said, _ = run(detour.answer(p, "Is on call paid?", _with_notes(BENEFITS)))
+    assert said == "On call is paid an allowance."
+
+
+@pytest.mark.parametrize("question, asks", [
+    ("What is the salary?", True),
+    ("What's the salary range for this role?", True),
+    ("What's the pay rate for a graduate nurse?", True),
+    ("What does the role pay?", True),
+    ("How much is the learning budget each year?", True),
+    ("Is there a cap on how much the company will put towards a course?", True),
+    ("What's the pay like?", False),            # a description, not an amount
+    ("Is on call paid?", False),
+    ("Are we paid weekly or fortnightly?", False),
+    ("How much leave do I get?", False),        # an amount, but not of money
+    ("How much travel is there?", False),
+    ("How many patients would I usually look after?", False),
+    ("Who would I report to?", False),
+])
+def test_which_questions_ask_how_much_money(question, asks):
+    assert detour.asks_amount(question) is asks
 
 
 def test_a_cannot_answer_section_is_never_shown_to_the_reader():

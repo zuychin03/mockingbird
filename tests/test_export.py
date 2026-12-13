@@ -255,6 +255,16 @@ def test_the_document_names_the_field_the_written_questions_and_the_description(
     assert "written from the description" not in plain and 'class="jd"' not in plain
 
 
+def test_the_document_says_which_notes_a_closing_reply_quoted(tmp_path):
+    d = _with_audio(tmp_path)
+    closing = dict(TURNS[0], question_id="closing.1", phase="closing", say="Ask <Priya>.",
+                   utterance="Who would I report to?",
+                   guards=["detour-answered", "detour-source:your notes, The <team>"])
+    page = export.html_document(_report(), SESSION, TURNS + [closing], d)
+    assert ('<span class="who">Interviewer, quoting your notes, The &lt;team&gt;</span>'
+            "Ask &lt;Priya&gt;.") in page
+
+
 def test_the_sidecar_carries_the_field_the_written_questions_and_the_description():
     got = export.sidecar(_report(), DESCRIBED, TURNS)
     assert got["field"] == "ux_design" and got["measured"] is None

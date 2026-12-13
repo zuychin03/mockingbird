@@ -349,7 +349,9 @@ def html_document(report: dict, session: dict, turns: list[dict],
         else:
             body.append('<p class="turn them%s"><span class="who">Interviewer%s</span>%s</p>'
                         % (" q" if line["kind"] == "question" else "",
-                           ", written from the description" if line.get("duty") else "",
+                           ", written from the description" if line.get("duty")
+                           else ", quoting %s" % _esc(line["source"]) if line.get("source")
+                           else "",
                            _esc(line["text"])))
 
     jd = ((session.get("plan_snapshot") or {}).get("job_description") or {}).get("text")
