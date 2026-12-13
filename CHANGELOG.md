@@ -2,6 +2,36 @@
 
 Every release of Mockingbird. Dates are in Australian Eastern time.
 
+## 1.3.0 - 2026-12-13
+
+Role notes, the second half of the 1.3 wave after the plan library in 1.2.4.
+
+### Added
+
+- Write role notes on the Plan page, under the interview plan: what you know about the job, the
+  team and the workplace, up to 1,000 words. Save them with Save notes. They stay with the plan
+  when you save it to Library, and when you switch field for the same job.
+- Add a file to your notes: a PDF, a Word document (.docx) or a text file (.txt, .md). Choose Add
+  a file or drop the file on the box. The text goes into the box for you to check before you
+  save. A PDF's headings and lists are marked where the PDF does not mark them. Old Word files
+  (.doc), scanned PDFs and password-protected PDFs are refused with a note under the box.
+- At the end of the interview, the interviewer answers your questions about the job by quoting
+  your notes, or says it cannot answer. A reply taken from your notes names the section it came
+  from on the History page, in the question review and in the HTML export.
+- Mark a section of your notes with a heading ending in `[cannot answer]`, such as
+  `## Salary [cannot answer]`, and questions about it are declined.
+
+### Changed
+
+- A question about pay or another amount of money is answered from your notes only when the
+  answer gives an amount. "What is the salary?" is declined rather than answered with "Salary
+  packaging and an employee share plan."
+- List items in your notes are read as separate sentences, without their dashes or bullets.
+
+### Fixed
+
+- The menu on a narrow screen no longer scrolls up and down.
+
 ## 1.2.4 - 2026-12-13
 
 ### Added

@@ -1,18 +1,15 @@
 # Roadmap
 
-What is planned after 1.2, and what is deliberately out of scope. Shipped work is in
+What is planned after 1.3, and what is deliberately out of scope. Shipped work is in
 [CHANGELOG.md](CHANGELOG.md).
 
-## Next: 1.3
-
-- A plan library. Browse every question in the bank for your field and add any of them to the
-  plan you are building. Save a plan as a named template (it suggests the job title and the
-  date), then revise, rename or reuse your templates from their own page. A template can carry
-  notes about the role, so when you ask the interviewer about the team or the job, it answers by
-  quoting what you wrote, or says it does not know.
-- Fixes from live interviews on 1.2.
-
 ## Planned
+
+- Answering questions about the job from your role notes during the interview, not only at the
+  end. A question asked mid-interview gets "Noted, let's finish this one first." today, and
+  only the closing answers questions.
+- Finding the right part of long role notes by meaning rather than reading them whole, only if
+  measurements show the whole-notes reader missing answers.
 
 - Follow-up wording for each field. The fixed follow-up lines are the same for every field
   today.

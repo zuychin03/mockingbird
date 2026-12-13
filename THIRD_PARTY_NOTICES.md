@@ -61,6 +61,7 @@ bundled package keeps its own licence file in `python\Lib\site-packages\<package
 | idna | `web` | BSD-3-Clause | yes |
 | colorama | `web` | BSD-3-Clause | yes |
 | typing-extensions | `web` | PSF-2.0 | yes |
+| pypdf | `web` | BSD-3-Clause; reads role notes from a PDF | yes |
 | websockets | `voice` | BSD-3-Clause | yes |
 | NumPy | `voice` | BSD-3-Clause, with bundled parts under 0BSD, MIT, Zlib and CC0-1.0 | yes |
 | sherpa-onnx, sherpa-onnx-core | `voice` | Apache-2.0; its binaries also contain espeak-ng (GPL-3.0-or-later) and piper-phonemize (MIT), below | yes |

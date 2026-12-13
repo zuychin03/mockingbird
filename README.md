@@ -141,7 +141,7 @@ Groq. One provider holds the whole interview, its scoring included.
 
 Before you enable cloud mode, Settings asks you to confirm that your provider receives the
 job description, any role notes, each question and the text of every answer. Version 1.2.4
-asks existing cloud users to confirm the updated notice once. Speech recognition runs on
+and later ask existing cloud users to confirm the updated notice once. Speech recognition runs on
 your computer and recordings stay there.
 
 `config/cloud_models.json` lists only models that passed the gate the local model passed (over
@@ -372,6 +372,7 @@ api/
   main.py          the HTTP surface, and the static host for the built interface
   voice.py         the WebSocket carrying microphone up and speech down
   origin.py        refuses a request that changes anything when it comes from another site
+  notes.py         role notes from a PDF, Word or text file, with PDF headings and lists marked
 ui/
   src/lib/         design tokens, the shared on-air state, the icon set
   src/lib/audio/   the browser half of the transport, and the phase machine
@@ -428,11 +429,12 @@ intentionally ignored by Git.
 
 ## Status
 
-Version 1.2.4 supports text and voice interviews in six fields, with local and cloud
+Version 1.3.0 supports text and voice interviews in six fields, with local and cloud
 interviewers, rubric scoring, transcript correction and report comparison. Start with
-a job description or a stock plan, then review the questions and save them to **Library**
-for reuse. When exporting a plan, choose whether to include the job description and role
-notes. See [CHANGELOG.md](CHANGELOG.md) for changes and [ROADMAP.md](ROADMAP.md) for plans.
+a job description or a stock plan, review the questions, add role notes about the job (typed,
+or from a PDF, Word or text file), and save the plan to **Library** for reuse. When exporting
+a plan, choose whether to include the job description and role notes. See
+[CHANGELOG.md](CHANGELOG.md) for changes and [ROADMAP.md](ROADMAP.md) for plans.
 
 The paired acceptance control passes on a fresh run of each profile: a junior-to-mid interview
 closed all 14 questions in 25 turns and a strong one in 16, with no reask, family crossing,
@@ -634,6 +636,16 @@ sentences that answer. The copy has to be found in one passage before anything i
 that passage's own sentences are spoken, so an answer that drifts is never heard. Reading the
 whole page, rather than one paragraph picked by its words, is what lets everyday wording through:
 "Are you an AI?", "Can I clear out my old practice runs?".
+
+**Role notes come first.** Notes written on the Plan page (at most 1,000 words, typed or added
+from a PDF, Word or text file) are read whole before anything else, with the same copy-and-check
+rule, so "Who would I report to?" is answered from what the candidate wrote and the reply names
+the section it quoted. A section whose heading ends in `[cannot answer]` is never shown to the
+model, and questions about it are declined. A question asking how much money something pays or
+costs is answered from the notes only by a sentence with an amount in it: the local model once
+answered "What is the salary?" with "Salary packaging and an employee share plan.", a real
+sentence that the copy check alone lets through. Read whole, the local model answered 91% of the
+measured questions on notes under 1,000 words; longer notes went wrong more often, hence the cap.
 
 **It declines rather than inventing.** A question about the job (the pay, the team, who you would
 report to) first meets a keyword check that only asks one thing: does it land on the section that

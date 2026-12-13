@@ -185,7 +185,7 @@
     .topology .candidate rect, .topology .runtime rect { fill: var(--brand-soft); stroke: var(--brand); }
     .topology .model-node rect { fill: var(--model-soft); stroke: var(--model); }
     .topology .store-node rect { fill: var(--store-soft); stroke: var(--store); }
-    .topology .sub { fill: var(--muted); font: 500 12px Inter, system-ui, sans-serif; text-anchor: middle; }
+    .topology .sub, .topology .node .sub { fill: var(--muted); font: 500 12px Inter, system-ui, sans-serif; text-anchor: middle; }
     .topology-mobile { display: none; }
     .legend { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 1rem; color: var(--muted); font-size: .8rem; }
     .legend span::before { content: ""; display: inline-block; width: .7rem; height: .7rem; margin-right: .35rem; border-radius: 50%; background: var(--brand); }
@@ -406,22 +406,22 @@
   <header class="hero">
     <div class="shell hero-grid">
       <div>
-        <p class="eyebrow">Current-state architecture · 29/08/2026</p>
+        <p class="eyebrow">Current-state architecture · 1.2.2 · 09/12/2026</p>
         <h1>Mockingbird, from answer to evidence.</h1>
-        <p class="lede">A single-runtime local interview coach where the model writes and reads bounded text, while Python owns consent, pacing, speech acceptance, persistence and every score.</p>
+        <p class="lede">A local interview coach where the model writes and reads bounded text, while Python owns consent, pacing, speech acceptance, persistence and every score. The browser and the terminal drive the same runner.</p>
       </div>
       <dl class="snapshot" aria-label="Evidence snapshot">
-        <dt>Branch</dt><dd>stage3-natural-probing</dd>
-        <dt>Base + state</dt><dd>788ac3a + working changes</dd>
-        <dt>Runtime</dt><dd>Python 3.12 · standard library</dd>
-        <dt>Model host</dt><dd>LM Studio · 127.0.0.1:1234</dd>
+        <dt>Branch</dt><dd>main</dd>
+        <dt>Commit</dt><dd>431eccc · Release 1.2.2</dd>
+        <dt>Runtime</dt><dd>Python 3.12 · FastAPI · SvelteKit</dd>
+        <dt>Model host</dt><dd>llama-server · 127.0.0.1:8091, or a cloud API</dd>
       </dl>
     </div>
     <div class="shell metric-row" aria-label="Architecture summary">
-      <div class="metric"><strong>14</strong><span>scripted questions</span></div>
-      <div class="metric"><strong>6</strong><span>interview phases</span></div>
+      <div class="metric"><strong>6</strong><span>interview fields</span></div>
+      <div class="metric"><strong>14</strong><span>questions in the software plan</span></div>
       <div class="metric"><strong>6</strong><span>model action choices</span></div>
-      <div class="metric"><strong>319</strong><span>passing tests</span></div>
+      <div class="metric"><strong>1,488</strong><span>tests collected</span></div>
     </div>
   </header>
 
@@ -452,6 +452,7 @@
               <li>Words bounded conversational follow-ups.</li>
               <li>On repair turns, may return only replacement <code>say</code>.</li>
               <li>Quotes concrete parts of completed answers.</li>
+              <li>Copies a document's sentence to answer a closing question.</li>
               <li>Summarises already completed questions.</li>
             </ul>
           </article>
@@ -462,6 +463,7 @@
               <li>Owns stop, skip, refusal and clarification semantics.</li>
               <li>Controls focus, phase rules, caps and overflow budget.</li>
               <li>Grounds quotes and computes rubric totals.</li>
+              <li>Speaks a document's own sentences only when the quote is found in it.</li>
               <li>Commits state, provenance and candidate-visible speech.</li>
             </ul>
           </article>
@@ -471,7 +473,7 @@
         <figure class="topology">
           <svg viewBox="0 0 1040 360" role="img" aria-labelledby="topology-title topology-desc">
             <title id="topology-title">Mockingbird runtime topology</title>
-            <desc id="topology-desc">The candidate uses the terminal CLI, which calls the Python runner. The runner exchanges bounded requests with LM Studio, records local files and later sends closed answers through observation, scoring and reporting.</desc>
+            <desc id="topology-desc">The candidate uses the browser or the terminal CLI, which calls the Python runner. The runner exchanges bounded requests with the language model, local or cloud, reads the plan and about.md to answer closing questions, records local files and later sends closed answers through observation, scoring and reporting.</desc>
             <defs>
               <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke"></path></marker>
             </defs>
@@ -482,16 +484,18 @@
             <path class="edge store-edge" d="M610 145 V235"></path>
             <path class="edge store-edge" d="M690 275 H790"></path>
             <path class="edge" d="M960 275 H1000"></path>
+            <path class="edge store-edge" d="M540 135 C540 230 470 275 440 275"></path>
             <g class="node candidate"><rect x="30" y="55" width="140" height="80"></rect><text x="100" y="90">Candidate</text><text class="sub" x="100" y="113">utterance</text></g>
-            <g class="node runtime"><rect x="260" y="55" width="180" height="80"></rect><text x="350" y="90">Terminal CLI</text><text class="sub" x="350" y="113">candidate-safe view</text></g>
+            <g class="node runtime"><rect x="260" y="55" width="180" height="80"></rect><text x="350" y="90">Browser or CLI</text><text class="sub" x="350" y="113">candidate-safe view</text></g>
             <g class="node runtime"><rect x="520" y="55" width="180" height="80"></rect><text x="610" y="90">Runner</text><text class="sub" x="610" y="113">effective policy</text></g>
-            <g class="node model-node"><rect x="850" y="45" width="160" height="80"></rect><text x="930" y="80">LM Studio</text><text class="sub" x="930" y="103">local model</text></g>
+            <g class="node model-node"><rect x="850" y="45" width="160" height="80"></rect><text x="930" y="80">Language model</text><text class="sub" x="930" y="103">local or cloud</text></g>
+            <g class="node store-node"><rect x="260" y="235" width="180" height="80"></rect><text x="350" y="270">Documents</text><text class="sub" x="350" y="293">plan · about.md · notes</text></g>
             <g class="node store-node"><rect x="520" y="235" width="170" height="80"></rect><text x="605" y="270">Session files</text><text class="sub" x="605" y="293">JSON + JSONL</text></g>
             <g class="node store-node"><rect x="790" y="235" width="170" height="80"></rect><text x="875" y="270">Observations</text><text class="sub" x="875" y="293">grounded quotes</text></g>
-            <text class="sub" x="998" y="342">score → report</text>
+            <text class="sub" x="990" y="342">score → report</text>
           </svg>
           <div class="topology-mobile" aria-hidden="true">
-            <div>Candidate ↓</div><div>Terminal CLI ↓</div><div>Runner ↔ policy ↓</div><div>LM Studio · bounded calls ↓</div><div>Session files → observations → report</div>
+            <div>Candidate ↓</div><div>Browser or CLI ↓</div><div>Runner ↔ policy and closing documents ↓</div><div>Language model, local or cloud · bounded calls ↓</div><div>Session files → observations → report</div>
           </div>
           <figcaption class="legend"><span>Python runtime</span><span class="legend-model">model boundary</span><span class="legend-store">durable or derived data</span></figcaption>
         </figure>
@@ -505,15 +509,18 @@
         <p class="section-intro">The runner owns sequencing. Surrounding modules are deliberately narrower: each answers one policy, transport, evidence or persistence question.</p>
         <div class="explorer-grid">
           <div class="component-board" aria-label="Runtime components">
-            <button class="component-button" data-component="cli" data-kind="python" type="button" aria-pressed="false"><b>CLI</b><small>preflight and loop</small></button>
+            <button class="component-button" data-component="entry" data-kind="python" type="button" aria-pressed="false"><b>API + CLI</b><small>browser and terminal</small></button>
             <button class="component-button" data-component="runner" data-kind="python" type="button" aria-pressed="true"><b>Runner</b><small>effective policy</small></button>
             <button class="component-button" data-component="contract" data-kind="model" type="button" aria-pressed="false"><b>Contract</b><small>turn + speech schemas</small></button>
-            <button class="component-button" data-component="intent" data-kind="python" type="button" aria-pressed="false"><b>Intent + direction</b><small>utterance role</small></button>
+            <button class="component-button" data-component="intent" data-kind="python" type="button" aria-pressed="false"><b>Intent + direction</b><small>utterance role and holds</small></button>
             <button class="component-button" data-component="guards" data-kind="python" type="button" aria-pressed="false"><b>Guards</b><small>ground and sanitise</small></button>
-            <button class="component-button" data-component="focus" data-kind="python" type="button" aria-pressed="false"><b>Focus + budget</b><small>what and how much</small></button>
-            <button class="component-button" data-component="provider" data-kind="model" type="button" aria-pressed="false"><b>Provider</b><small>LM Studio port</small></button>
-            <button class="component-button" data-component="session" data-kind="storage" type="button" aria-pressed="false"><b>Session</b><small>plan and files</small></button>
+            <button class="component-button" data-component="focus" data-kind="python" type="button" aria-pressed="false"><b>Focus + budget</b><small>what, how much, the floor</small></button>
+            <button class="component-button" data-component="provider" data-kind="model" type="button" aria-pressed="false"><b>Provider</b><small>local or cloud port</small></button>
             <button class="component-button" data-component="observe" data-kind="model" type="button" aria-pressed="false"><b>Observe</b><small>grounded extraction</small></button>
+            <button class="component-button" data-component="detour" data-kind="model" type="button" aria-pressed="false"><b>Detour</b><small>closing questions</small></button>
+            <button class="component-button" data-component="planning" data-kind="model" type="button" aria-pressed="false"><b>Planner + review</b><small>plans and the bank gate</small></button>
+            <button class="component-button" data-component="voice" data-kind="model" type="button" aria-pressed="false"><b>Voice</b><small>hearing, speech, endpoint</small></button>
+            <button class="component-button" data-component="session" data-kind="storage" type="button" aria-pressed="false"><b>Session</b><small>plan and files</small></button>
             <button class="component-button" data-component="score" data-kind="python" type="button" aria-pressed="false"><b>Score</b><small>criterion arithmetic</small></button>
             <button class="component-button" data-component="report" data-kind="storage" type="button" aria-pressed="false"><b>Report</b><small>evidence-led feedback</small></button>
             <button class="component-button" data-component="tools" data-kind="storage" type="button" aria-pressed="false"><b>Harnesses</b><small>replay and evaluation</small></button>
@@ -523,7 +530,7 @@
             <h3 id="component-title">Runner</h3>
             <p id="component-role">One committed utterance in; one effective decision and state transition out.</p>
             <dl>
-              <dt>Receives</dt><dd id="component-input">utterance, plan, state, provider</dd>
+              <dt>Receives</dt><dd id="component-input">utterance, plan, state, provider, extractor, embedder, detour corpus</dd>
               <dt>Returns</dt><dd id="component-output">TurnOutcome and persisted decision</dd>
               <dt>Watch</dt><dd id="component-watch">Policy precedence is encoded by statement order.</dd>
             </dl>
@@ -537,11 +544,13 @@
       <div class="shell">
         <span class="kicker">03 · Turn-path lab</span>
         <h2>Change the utterance; watch ownership move.</h2>
-        <p class="section-intro">The same entry point takes different paths. Pending control replies and closing questions avoid a model call; an ordinary answer uses the model as one advisory step inside a larger deterministic transition.</p>
+        <p class="section-intro">The same entry point takes different paths. Pending control replies, holds and questions asked mid-answer avoid a model call. A question at the close makes its own call to copy a document's sentence. An ordinary answer uses the model as one advisory step inside a larger deterministic transition.</p>
         <div class="control-row" role="group" aria-label="Candidate scenario">
           <button class="control-button" type="button" data-scenario="answer" aria-pressed="true">Candidate answer</button>
+          <button class="control-button" type="button" data-scenario="hold" aria-pressed="false">Thinking aloud</button>
           <button class="control-button" type="button" data-scenario="clarify" aria-pressed="false">Clarification</button>
-          <button class="control-button" type="button" data-scenario="question" aria-pressed="false">Candidate question</button>
+          <button class="control-button" type="button" data-scenario="question" aria-pressed="false">Question mid-answer</button>
+          <button class="control-button" type="button" data-scenario="closing" aria-pressed="false">Closing question</button>
           <button class="control-button" type="button" data-scenario="skip" aria-pressed="false">Skip request</button>
           <button class="control-button" type="button" data-scenario="stop" aria-pressed="false">Stop request</button>
         </div>
@@ -553,7 +562,7 @@
             <h3 id="scenario-title">Partial candidate answer</h3>
             <p id="scenario-outcome">Python selects a missing focus, the model proposes a turn, policy fixes action and pacing, then speech is retained, repaired or replaced before commit.</p>
             <div class="outcome-grid">
-              <div><span>Model calls</span><strong id="scenario-calls">1–2</strong></div>
+              <div><span>Model calls</span><strong id="scenario-calls">1 to 3</strong></div>
               <div><span>Likely action</span><strong id="scenario-action">probe</strong></div>
               <div><span>Budget cost</span><strong id="scenario-budget">1 follow-up</strong></div>
               <div><span>State owner</span><strong id="scenario-owner">Runner</strong></div>
@@ -567,7 +576,7 @@
       <div class="shell">
         <span class="kicker">04 · Interview phases</span>
         <h2>One plan, four executable phase types.</h2>
-        <p class="section-intro">Phase data changes scoring, pacing, observation shape and candidate-question handling. Unsupported types or rubric criteria fail when the plan loads.</p>
+        <p class="section-intro">Phase data changes scoring, pacing, observation shape and candidate-question handling. Unsupported types or rubric criteria fail when the plan loads. The software-engineering plan is shown. Each of the other five fields has its own template, and four of them ask a case question where this one asks for a design.</p>
         <div class="phase-strip" role="group" aria-label="Interview phases">
           <button class="phase-button" type="button" data-phase="warmup" aria-pressed="true"><b>Warm-up</b><span>2 questions · cap 1</span></button>
           <button class="phase-button" type="button" data-phase="behavioural" aria-pressed="false"><b>Behavioural</b><span>4 questions · cap 3</span></button>
@@ -583,7 +592,7 @@
           <div><small>Evidence</small><strong id="phase-shape">STAR, no adaptive stop</strong></div>
           <div><small>Questions</small><strong id="phase-count">2</strong></div>
         </div>
-        <p class="callout"><strong>Shared overflow is demand-driven.</strong> The current 14-question plan starts with a 14-turn reserve. Positive-cap questions may receive an integer fair share; a zero-cap phase never draws from it.</p>
+        <p class="callout"><strong>Shared overflow is demand-driven.</strong> The 14-question software plan starts with a 14-turn reserve. Positive-cap questions may receive an integer fair share; a zero-cap phase and the design question never draw from it.</p>
       </div>
     </section>
 
@@ -602,10 +611,14 @@
         </div>
 
         <div class="file-grid" aria-label="Session file layout" style="margin-top:2rem">
-          <article class="file-card"><h3><code>session.json</code></h3><p>Plan snapshot, provenance, status, closed-question summaries and semantic close reasons.</p></article>
-          <article class="file-card"><h3><code>transcript.json</code></h3><p>Every committed utterance, effective action and interviewer line in turn order.</p></article>
-          <article class="file-card"><h3><code>decisions.jsonl</code></h3><p>Append-only effective decision, raw/final speech, repair attempt, guards, focus, budgets, telemetry, prompt and timestamp.</p></article>
+          <article class="file-card"><h3><code>session.json</code></h3><p>Plan snapshot, provenance, status, closed-question summaries, semantic close reasons and usage.</p></article>
+          <article class="file-card"><h3><code>transcript.json</code></h3><p>Every committed utterance, effective action and interviewer line in turn order, with each spoken answer's recording and what was heard.</p></article>
+          <article class="file-card"><h3><code>decisions.jsonl</code></h3><p>Append-only effective decision, raw/final speech, repair attempt, the follow-up floor, guards, focus, budgets, telemetry, prompt and timestamp.</p></article>
+          <article class="file-card"><h3><code>audio/answer-*.wav</code></h3><p>One recording per spoken answer, 16-bit mono at 16 kHz, measured for delivery at report time.</p></article>
+          <article class="file-card"><h3><code>corrections.json</code> · <code>examples.json</code></h3><p>Answers corrected after the interview, each with its original; cloud example answers for the weakest answers, never scored.</p></article>
+          <article class="file-card"><h3><code>report.json</code></h3><p>The built report, cached; stale once any other file beside it is newer, apart from examples.json.</p></article>
         </div>
+        <p class="callout"><strong>Outside the session folder.</strong> <code>data/live_session.json</code> carries the running interview between browser requests. Every JSON file here except the plan page's draft is written beside its target and swapped in; <code>decisions.jsonl</code> is only appended.</p>
       </div>
     </section>
 
@@ -620,8 +633,9 @@
               <li>Python-owned consent, budgets and scores.</li>
               <li>Grounded quotes before deterministic arithmetic.</li>
               <li>Candidate-safe live projection.</li>
-              <li>Local provider port and reproducibility metadata.</li>
+              <li>One provider per interview, local or cloud, recorded with its usage.</li>
               <li>Action-locked, validated speech repair before templates.</li>
+              <li>Closing answers quoted from documents, never composed.</li>
               <li>Explicit runner instead of a general graph framework.</li>
             </ul>
           </article>
@@ -629,21 +643,21 @@
             <h3>Harden</h3>
             <ul>
               <li>Immutable per-attempt and turn event records.</li>
-              <li>Atomic persistence, restore and crash recovery.</li>
-              <li>Serialized, idempotent command handling.</li>
+              <li>Turn-level atomic persistence, restore and crash recovery.</li>
+              <li>Idempotent command handling beyond one process.</li>
               <li>Explicit typed policy precedence.</li>
               <li>Independent held-out and human-authored evaluation.</li>
             </ul>
           </article>
         </div>
 
-        <p class="callout"><strong>Latest evidence.</strong> A 14-question junior probe-stress run produced 31 follow-ups: 20 byte-for-byte model questions, three safe compound-request trims, seven templates and one deterministic design-gap probe, with no generic, compound or over-cap spoken question. After correcting a copy-inducing repair prompt, a targeted replay accepted the previously failing measurement probe in 602.6 ms without changing its action. A fresh complete junior/strong pair is still required for the final aggregate repair rate.</p>
+        <p class="callout"><strong>Stage 3 evidence (29/08/2026), kept as a record.</strong> A 14-question junior probe-stress run produced 31 follow-ups: 20 byte-for-byte model questions, three safe compound-request trims, seven templates and one deterministic design-gap probe, with no generic, compound or over-cap spoken question. After correcting a copy-inducing repair prompt, a targeted replay accepted the previously failing measurement probe in 602.6 ms without changing its action. A fresh complete junior/strong pair is still required for the final aggregate repair rate.</p>
 
         <div class="risk-stack">
           <details class="risk"><summary><span class="severity">High</span>Replay cannot reconstruct every model attempt and volatile runner field</summary><p>Speech-only repairs now have structured diagnostics, but full-turn regeneration and shortening still lack complete immutable envelopes, and no restore path replays events into a runner.</p></details>
-          <details class="risk"><summary><span class="severity">High</span>Snapshots are not atomic or command-serialised</summary><p>JSON is rewritten directly and commands have no sequence, idempotency key or expected state version. A future UI or voice transport would expose this mutable boundary.</p></details>
-          <details class="risk"><summary><span class="severity">Medium-high</span>Policy is readable but coupled to statement order</summary><p><code>Runner.submit()</code> owns control states, routing, model retries, budgets, evidence pacing and dispatch. Pin precedence pairs as tests before extracting a pure reducer.</p></details>
-          <details class="risk"><summary><span class="severity">Medium</span>Normal-turn provider failures have limited recovery</summary><p>Background observation fails open, but a decision or history call can still exit the CLI. Preserve a recoverable state before adding remote or voice interfaces.</p></details>
+          <details class="risk"><summary><span class="severity">High</span>Persistence is atomic per file, not per turn</summary><p>Each JSON file is swapped in whole and <code>_LIVE_LOCK</code> makes browser requests take turns in one process. A turn's files are still separate writes, the JSONL append has no fsync, and commands have no sequence, idempotency key or expected state version.</p></details>
+          <details class="risk"><summary><span class="severity">Medium-high</span>Policy is readable but coupled to statement order</summary><p><code>Runner.submit()</code> owns control states, the hold check, routing and the closing detour, R5's extract-first, model retries, budgets, evidence pacing, the follow-up floor and dispatch. Pin precedence pairs as tests before extracting a pure reducer.</p></details>
+          <details class="risk"><summary><span class="severity">Medium</span>Normal-turn provider failures have limited recovery</summary><p>Background observation and the detour fail open, but a decision or history call can still exit the CLI. The browser returns a 503 and keeps the live snapshot, so the answer can be sent again; a failure after the turn's files were written leaves them a turn ahead.</p></details>
           <details class="risk"><summary><span class="severity">Medium</span>Design feedback is descriptive, but still model-mediated</summary><p>Keeping design unscored is correct. Quote presence can still be misread, so do not promote those fields without independent evaluation.</p></details>
           <details class="risk"><summary><span class="severity">Low</span>Final aggregate repair evidence is pending</summary><p>The final prompt and classifier pass the exact failing replay, but the latest full interview predates those corrections. Run a fresh paired control before claiming a final substitution rate.</p></details>
         </div>
@@ -659,6 +673,7 @@
           <li>Add a web UI that consumes only the live projection.</li>
           <li>Treat voice, interruption and echo control as a separate wave.</li>
         </ol>
+        <p class="callout"><strong>Where this stands at 1.2.2.</strong> Steps 06 to 08 have shipped: the job-description planner, the browser interface and the voice channel, where live mode is half-duplex rather than echo-cancelled. Steps 01 to 05 are not finished; atomic file writes and the in-process lock cover part of 03 and 04.</p>
       </div>
     </section>
   </main>
@@ -675,20 +690,20 @@
       "use strict";
 
       const components = {
-        cli: {
-          kind: "Entry point",
-          title: "Terminal CLI",
-          role: "Preflight, prompt-cache warm-up and the candidate-facing input/output loop.",
-          input: "plan path, stdin, loaded LM Studio model",
-          output: "candidate-safe speech, status and session paths",
-          watch: "Only live_view fields should cross this boundary.",
-          files: [["app/cli.py", "../app/cli.py"], ["app/provenance.py", "../app/provenance.py"]]
+        entry: {
+          kind: "Entry points",
+          title: "Browser API and terminal CLI",
+          role: "api/main.py rebuilds the Runner from data/live_session.json on every request, maps domain refusals to status codes and sends only candidate-safe fields. app/cli.py runs the same Runner in a terminal after a preflight, a canary and a prompt-cache warm-up.",
+          input: "HTTP requests and the /api/voice socket, or stdin",
+          output: "the _session_state payload and the live snapshot, or printed speech",
+          watch: "_LIVE_LOCK makes start, answer and leave take turns. The terminal passes no detour corpus or embedder.",
+          files: [["api/main.py", "../api/main.py"], ["app/resume.py", "../app/resume.py"], ["app/cli.py", "../app/cli.py"], ["app/provenance.py", "../app/provenance.py"]]
         },
         runner: {
           kind: "Orchestrator",
           title: "Runner",
           role: "One committed utterance in; one effective decision and state transition out.",
-          input: "utterance, plan, state, provider",
+          input: "utterance, plan, state, provider, extractor, embedder, detour corpus",
           output: "TurnOutcome and persisted decision",
           watch: "Policy precedence is encoded by statement order.",
           files: [["app/runner.py", "../app/runner.py"]]
@@ -705,9 +720,9 @@
         intent: {
           kind: "Utterance role",
           title: "Intent and direction",
-          role: "Separates stop, skip, continue, clarification, answer and candidate-question language.",
+          role: "Separates stop, skip, continue, clarification, answer and candidate-question language, and spots a reply that only buys time (is_holding).",
           input: "candidate utterance",
-          output: "control intent, direction and optional answer prefix",
+          output: "control intent, direction, optional answer prefix, or a hold",
           watch: "False positives can discard evidence or interfere with consent.",
           files: [["app/intent.py", "../app/intent.py"], ["app/direction.py", "../app/direction.py"]]
         },
@@ -723,20 +738,47 @@
         focus: {
           kind: "Deterministic pacing",
           title: "Focus and budget",
-          role: "Chooses and validates request type, rotates templates, repairs design tense and caps follow-up demand.",
-          input: "answer signals, criteria, used focuses, pool",
-          output: "focus instruction, classification, design-safe template and Allowance",
+          role: "Chooses and validates request type, names what a first answer still owes (the follow-up floor), rotates templates, repairs design tense and caps follow-up demand.",
+          input: "answer signals, criteria, used focuses, seen parts, pool",
+          output: "focus instruction, classification, floor, design-safe template and Allowance",
           watch: "Spoken questions stay within the 35-word cap; design's displayed cap is hard.",
           files: [["app/focus.py", "../app/focus.py"], ["app/budget.py", "../app/budget.py"]]
         },
         provider: {
           kind: "Model boundary",
-          title: "LM Studio provider",
-          role: "One async port for structured completions, enum posteriors, exact runtime identity and health.",
-          input: "system/user prompts, schema, exact product identifier",
-          output: "Completion metrics or ProviderError",
-          watch: "127.0.0.1 avoids the measured localhost IPv6 stall.",
-          files: [["app/provider.py", "../app/provider.py"]]
+          title: "Provider port",
+          role: "One async port for structured completions. LlamaServer talks to the local llama-server on 127.0.0.1:8091 with enum posteriors and an exact model identity check; CloudClient talks to OpenAI-compatible vendors. Metered counts usage and cost per session.",
+          input: "system/user prompts, schema, the provider chosen in Settings or recorded on the session",
+          output: "Completion metrics, ProviderError or SetupRequired",
+          watch: "An interview and its report stay with the provider that held it. 127.0.0.1 avoids the measured localhost IPv6 stall.",
+          files: [["app/provider.py", "../app/provider.py"], ["app/settings.py", "../app/settings.py"], ["app/secret.py", "../app/secret.py"]]
+        },
+        detour: {
+          kind: "Model-mediated answers",
+          title: "Closing-question detour",
+          role: "Answers the candidate's questions at the close with a document's own sentences, or declines. Role notes are read whole, then a keyword check declines [cannot answer] sections, then the plan and about.md are read whole.",
+          input: "the question and corpus(plan): plan passages, about.md, role notes",
+          output: "(sentences, citation) or None",
+          watch: "The model only copies a quote; observe._grounded must find it in one passage. Its prompt never enters the turn history.",
+          files: [["app/detour.py", "../app/detour.py"], ["config/about.md", "../config/about.md"]]
+        },
+        planning: {
+          kind: "Planning",
+          title: "Planner and review",
+          role: "Reads a job description for its field and competencies, assembles a plan from that field's view of the shared bank, and writes at most one question per scored phase for a duty the bank does not cover. A person reviews the plan before it runs.",
+          input: "description text or a stock kind, the field's bank view",
+          output: "a Draft, then a saved plan",
+          watch: "A generated question stays proposed, and cannot be asked, until a person approves it. Design and case questions stay curated.",
+          files: [["app/planner.py", "../app/planner.py"], ["app/review.py", "../app/review.py"], ["app/bank.py", "../app/bank.py"], ["app/fields.py", "../app/fields.py"]]
+        },
+        voice: {
+          kind: "Speech boundary",
+          title: "Voice channel",
+          role: "One WebSocket carries microphone PCM up and speech down. LFM3-Audio on 127.0.0.1:8092 hears answers in slices and can speak; Piper voices speak in-process through sherpa-onnx; Silero VAD ends a live-mode answer after the chosen pause.",
+          input: "16 kHz int16 frames and interviewer lines",
+          output: "a transcript, speech, and one wav per answer",
+          watch: "Needs the voice extra; nothing on the text path imports it. Live mode is half-duplex.",
+          files: [["api/voice.py", "../api/voice.py"], ["app/audio.py", "../app/audio.py"], ["app/listen.py", "../app/listen.py"], ["app/speech.py", "../app/speech.py"], ["app/endpoint.py", "../app/endpoint.py"]]
         },
         session: {
           kind: "Durable state",
@@ -744,13 +786,13 @@
           role: "Validates executable plan fields and persists session, transcript and decisions.",
           input: "plan and SessionState",
           output: "flattened questions, JSON and JSONL",
-          watch: "Current snapshots are direct rewrites, not atomic event projections.",
+          watch: "Each JSON file is swapped in whole (write_atomic), but a turn's files are still separate writes.",
           files: [["app/session.py", "../app/session.py"], ["interview plan", "../config/interview_swe_general.json"]]
         },
         observe: {
           kind: "Model-mediated evidence",
           title: "Observation extraction",
-          role: "Quotes STAR or design parts, grounds them and caches by input/contract fingerprint.",
+          role: "Quotes STAR or design parts and grounds them. The report endpoint calls it once per answered question; the offline harness caches it by input and contract fingerprint.",
           input: "question, answers, observation shape",
           output: "Observation with grounded quotes and text facts",
           watch: "Grounding proves the words were said, not that they satisfy a qualitative judgement.",
@@ -768,11 +810,11 @@
         report: {
           kind: "Candidate feedback",
           title: "Report renderer",
-          role: "Turns criterion arithmetic and evidence into actionable plain-text coaching.",
-          input: "scores, observations and semantic close reasons",
-          output: "weak habits, strengths, full arithmetic and caveats",
+          role: "Turns criterion arithmetic and evidence into sections of typed blocks, with the field's advice in its own order; to_text gives the same report as plain text. The browser caches it in report.json.",
+          input: "scores, observations, semantic close reasons, delivery, the plan snapshot",
+          output: "weak habits, strengths, full arithmetic, the design or case note and caveats",
           watch: "Candidate words are checkable; model selection of evidence remains a reading.",
-          files: [["app/report.py", "../app/report.py"]]
+          files: [["app/report.py", "../app/report.py"], ["app/corrections.py", "../app/corrections.py"], ["app/delivery.py", "../app/delivery.py"]]
         },
         tools: {
           kind: "Evaluation surface",
@@ -789,17 +831,30 @@
         answer: {
           title: "Partial candidate answer",
           outcome: "Python selects a missing focus, the model proposes a turn, policy fixes action and pacing, then speech is retained, repaired or replaced before commit.",
-          calls: "1–2", action: "probe", budget: "1 follow-up", owner: "Runner",
+          calls: "1 to 3", action: "probe", budget: "1 follow-up", owner: "Runner",
           steps: [
             ["Settle", "Fold the previous background observation into STAR evidence.", "python"],
-            ["Classify", "Confirm this is an answer, not a pending control reply or candidate question.", "python"],
+            ["Classify", "Confirm this is an answer, not a pending control reply, a hold or a candidate question.", "python"],
             ["Focus", "Choose an unused missing evidence/request type.", "python"],
+            ["Extract first", "R5: on an OUTCOME turn whose answer states a change, extract it now (up to 2.5 s) and choose the focus again.", "model"],
             ["Propose", "Request one strict six-action JSON decision.", "model"],
             ["Guard", "Ground action and sanitise the proposed sentence.", "python"],
-            ["Bound", "Apply action-preserving retry, evidence stop and follow-up allowance.", "python"],
-            ["Repair", "Keep design wording hypothetical; repair empty/off-focus probe speech through the say-only schema or use a reviewed template.", "python"],
+            ["Bound", "Apply one regeneration or shortening retry, clarification limits, the follow-up allowance and the evidence stop.", "python"],
+            ["Owe", "A design or case gap, or the follow-up floor after an advance the model chose, can still ask one follow-up within the question's cap.", "python"],
+            ["Repair", "Keep design wording hypothetical; repair empty/off-focus probe speech through the say-only schema or use a reviewed template; a reworded repeat of the last probe advances.", "python"],
             ["Commit", "Dispatch action, append decision and checkpoint state.", "storage"],
-            ["Overlap", "Start per-answer extraction while the candidate thinks.", "model"]
+            ["Overlap", "Start per-answer extraction while the candidate thinks, unless R5 already did.", "model"]
+          ]
+        },
+        hold: {
+          title: "Candidate buys time",
+          outcome: "\"Let me think\" or \"Give me a second\" is not an answer. The runner says \"Take your time.\" and waits, at most twice a question. It runs before the closing phase, so a hold never ends the interview.",
+          calls: "0", action: "clarify", budget: "0 follow-ups", owner: "Runner",
+          steps: [
+            ["Settle", "Finish any previous observation task.", "python"],
+            ["Detect", "direction.is_holding reads a short reply that only buys time.", "python"],
+            ["Wait", "Speak \"Take your time.\" or \"Sure, no rush.\" with no model call.", "python"],
+            ["Commit", "Persist the turn; the hold count resets with the next question.", "storage"]
           ]
         },
         clarify: {
@@ -817,7 +872,7 @@
           ]
         },
         question: {
-          title: "Candidate asks about the role",
+          title: "Candidate asks about the role mid-answer",
           outcome: "Direction routing runs before focus, extraction and budget. A trailing answer prefix may be kept; the hiring-context question is stored separately and deferred.",
           calls: "0", action: "clarify/defer", budget: "0 follow-ups", owner: "Direction handler",
           steps: [
@@ -826,6 +881,19 @@
             ["Separate", "Keep a sufficiently long answer prefix as evidence.", "python"],
             ["Defer", "Store the candidate question outside answers.", "python"],
             ["Commit", "Speak the fixed defer line and persist the turn.", "storage"]
+          ]
+        },
+        closing: {
+          title: "Candidate asks a question at the close",
+          outcome: "The closing phase never calls the turn model. Its detour answers from documents in the words of one passage, or declines. Nothing is scored, and nothing it says enters the turn history.",
+          calls: "0 to 2", action: "clarify, then advance", budget: "detour_budget (3)", owner: "Detour",
+          steps: [
+            ["Route", "user_questions phase: direction.asks_anything finds a question; it goes to questions_asked, never the answers.", "python"],
+            ["Notes", "Role notes, when the plan has them, are read whole in one call.", "model"],
+            ["Check", "A keyword match on a [cannot answer] section declines with no call.", "python"],
+            ["Read", "Otherwise the plan and about.md are read whole in one call; the model copies a quote.", "model"],
+            ["Ground", "observe._grounded must find the quote in one passage; that passage's own sentences are spoken.", "python"],
+            ["Commit", "Record the citation, then say \"Anything else?\" until the budget is spent.", "storage"]
           ]
         },
         skip: {
@@ -844,7 +912,7 @@
         stop: {
           title: "Candidate asks to stop",
           outcome: "A grounded stop starts a runner-owned confirmation if the model missed it. Ambiguity narrows once; only a confirmed stop ends the whole session.",
-          calls: "0–1", action: "confirm → end", budget: "0 follow-ups", owner: "Runner control state",
+          calls: "0 to 1", action: "confirm → end", budget: "0 follow-ups", owner: "Runner control state",
           steps: [
             ["Detect", "Read clause-aware stop intent from candidate words.", "python"],
             ["Confirm", "Ask stop versus skip/carry-on without inventing consent.", "python"],
@@ -859,20 +927,20 @@
         warmup: ["Open naturally without scoring small talk.", "fixed_sequence", "No", "STAR, no adaptive stop", "2"],
         behavioural: ["Build evidence-rich stories about real work.", "adaptive_discussion", "Yes", "STAR + adaptive stop", "4"],
         technical: ["Test technical experience through concrete examples.", "adaptive_discussion", "Yes", "STAR + adaptive stop", "4"],
-        design: ["Describe reasoning about one hypothetical system.", "long_turn", "No", "Design quotes + one gap probe", "1"],
+        design: ["Describe reasoning about one hypothetical system.", "long_turn", "No", "Design quotes + one reworded gap probe", "1"],
         collaboration: ["Explore feedback and operational collaboration.", "adaptive_discussion", "Yes", "STAR + adaptive stop", "2"],
-        closing: ["Collect candidate questions without pretending to represent an employer.", "user_questions", "No", "None; deterministic handler", "1"]
+        closing: ["Answer up to three candidate questions from documents, or decline; never speak for an employer.", "user_questions", "No", "None; the detour quotes documents", "1"]
       };
 
       const channels = {
         live: [
-          ["Spoken", "safe interviewer sentence"], ["live_view", "say, question, of, next, finished"], ["CLI", "prints candidate-safe fields"], ["Candidate", "sees no judgement"], ["Next input", "one utterance"]
+          ["Spoken", "safe interviewer sentence"], ["Payload", "_session_state in the browser, live_view in the terminal"], ["Screen", "dialogue, progress, provider and usage"], ["Candidate", "sees no judgement"], ["Next input", "one utterance, typed or spoken"]
         ],
         durable: [
-          ["Utterance", "verbatim input"], ["Decision", "effective action + guards"], ["Speech", "raw + final + repair attempt"], ["JSONL", "append diagnostic event"], ["Snapshots", "session + transcript"], ["Provenance", "code, both contracts, model"]
+          ["Utterance", "verbatim input, and what was heard"], ["Decision", "effective action + guards"], ["Speech", "raw + final + repair attempt"], ["JSONL", "append diagnostic event"], ["Snapshots", "session + transcript + live snapshot, each swapped in"], ["Provenance", "code, both contracts, provider, model"]
         ],
         report: [
-          ["Answers", "answer-bearing question state"], ["Observe", "grounded quotes + regex facts"], ["Score", "criterion booleans"], ["Aggregate", "weak and strong rates"], ["Report", "evidence-led coaching"]
+          ["Answers", "question state, corrections laid over"], ["Observe", "grounded quotes + regex facts"], ["Score", "criterion booleans"], ["Aggregate", "weak and strong rates"], ["Report", "typed sections, cached in report.json"]
         ]
       };
 

@@ -42,7 +42,7 @@ TOP = ["fastapi==0.141.1", "uvicorn==0.52.4", "websockets==17.1", "numpy==2.5.2"
        "starlette==1.6.0", "pydantic==2.13.5", "pydantic-core==2.46.5", "anyio==4.14.2",
        "click==8.5.0", "colorama==0.4.6", "h11==0.16.0", "idna==3.19",
        "annotated-doc==0.0.5", "annotated-types==0.8.0", "typing-extensions==4.16.0",
-       "typing-inspection==0.4.4"]
+       "typing-inspection==0.4.4", "pypdf==7.2.0"]
 
 SHIP = ["app", "api", "config", "ui/build", "LICENSE", "LICENSES", "THIRD_PARTY_NOTICES.md",
         "README.md"]
